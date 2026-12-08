@@ -80,7 +80,7 @@ class AgendaWidget : GlanceAppWidget() {
                         Label("Tap to allow calendar", 15)
                     }
                 } else {
-                    Layout(snap, weather)
+                    WidgetBody(snap, weather)
                 }
             }
         }
@@ -91,7 +91,7 @@ class AgendaWidget : GlanceAppWidget() {
 private val Fg = ColorProvider(day = Color(0xFF1C1016), night = Color.White)
 
 @Composable
-private fun Layout(snap: AgendaSnapshot, wx: Weather?) {
+private fun WidgetBody(snap: AgendaSnapshot, wx: Weather?) {
     val up = snap.upcomingTimed
     val tomorrow = snap.today.plusDays(1)
     val gap = 8.dp
