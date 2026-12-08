@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Glass Agenda</string>
+    <string name="widget_name">Glass Agenda</string>
+    <string name="widget_description">See what\'s next and the weather. Resize it from a square to a full agenda.</string>
+</resources>
