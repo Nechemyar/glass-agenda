@@ -24,9 +24,17 @@ jobs:
           gradle-version: "8.11.1"
 
       - name: Build
+        env:
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
         run: |
           set -o pipefail
           {
+            if [ -n "$KEYSTORE_PASS" ]; then
+              openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in app/release.p12.enc -out app/release.p12 -pass env:KEYSTORE_PASS
+              echo "Signing with the private release key"
+            else
+              echo "KEYSTORE_PASS secret not set: signing with the debug key"
+            fi
             echo "ANDROID_HOME=$ANDROID_HOME"
             mkdir -p app/src/main/res/font
             curl -fsSL -o app/src/main/res/font/outfit.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/outfit/Outfit%5Bwght%5D.ttf"

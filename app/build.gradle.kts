@@ -16,7 +16,18 @@ android {
         versionName = "0.1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "1")
     }
 
+    // Private release key: CI decrypts app/release.p12.enc into app/release.p12 using the
+    // KEYSTORE_PASS repo secret. Without it (e.g. a local build) the debug key is used instead.
+    val releasePass: String? = System.getenv("KEYSTORE_PASS")?.takeIf { it.isNotBlank() }
+    val releaseStore = file("release.p12")
     signingConfigs {
+        create("release") {
+            storeFile = releaseStore
+            storeType = "PKCS12"
+            storePassword = releasePass
+            keyAlias = "glassagenda"
+            keyPassword = releasePass
+        }
         getByName("debug") {
             // Fixed key kept in the repo so each new build installs over the last one.
             storeFile = file("debug.keystore")
@@ -35,7 +46,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (releasePass != null && releaseStore.exists()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
     }
 
