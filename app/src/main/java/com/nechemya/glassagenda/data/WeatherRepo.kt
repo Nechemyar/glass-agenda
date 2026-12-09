@@ -13,8 +13,16 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlin.math.roundToInt
 
-data class HourWx(val time: LocalDateTime, val temp: Int, val code: Int, val isDay: Boolean)
-data class DayWx(val date: LocalDate, val code: Int, val max: Int, val min: Int, val rainChance: Int)
+data class HourWx(val time: LocalDateTime, val temp: Int, val code: Int, val isDay: Boolean, val rainChance: Int = 0)
+data class DayWx(
+    val date: LocalDate, val code: Int, val max: Int, val min: Int, val rainChance: Int,
+    val sunrise: LocalDateTime? = null, val sunset: LocalDateTime? = null,
+)
+sealed interface WxItem {
+    data class Hour(val h: HourWx, val now: Boolean) : WxItem
+    data class Sun(val time: LocalDateTime, val rise: Boolean) : WxItem
+}
+
 data class Weather(
     val temp: Int,
     val code: Int,
@@ -24,6 +32,18 @@ data class Weather(
     val fetchedAt: Long,
 ) {
     fun day(date: LocalDate): DayWx? = days.firstOrNull { it.date == date }
+
+    /** Next [count] hours plus any sunrise/sunset that falls between them, in time order. */
+    fun timeline(count: Int): List<WxItem> {
+        val hrs = nextHours(count)
+        if (hrs.isEmpty()) return emptyList()
+        val from = LocalDateTime.now()
+        val to = hrs.last().time.plusHours(1)
+        val sun = days.flatMap { d -> listOfNotNull(d.sunrise?.let { WxItem.Sun(it, true) }, d.sunset?.let { WxItem.Sun(it, false) }) }
+            .filter { it.time.isAfter(from) && it.time.isBefore(to) }
+        val items: List<WxItem> = hrs.mapIndexed { i, h -> WxItem.Hour(h, i == 0) } + sun
+        return items.sortedBy { if (it is WxItem.Hour) it.h.time else (it as WxItem.Sun).time }
+    }
 
     /** The next [count] hours, starting with the current hour. */
     fun nextHours(count: Int): List<HourWx> {
@@ -50,7 +70,8 @@ object WeatherRepo {
     /** Returns fresh weather if the cache is older than [maxAgeMs], falling back to the cache when offline. */
     fun get(context: Context, maxAgeMs: Long = 30 * 60 * 1000L): Weather? {
         val c = cached(context)
-        if (c != null && System.currentTimeMillis() - c.fetchedAt < maxAgeMs) return c
+        val complete = c != null && c.days.firstOrNull()?.sunset != null
+        if (c != null && complete && System.currentTimeMillis() - c.fetchedAt < maxAgeMs) return c
         return fetch(context) ?: c
     }
 
@@ -61,8 +82,8 @@ object WeatherRepo {
         val url = URL(
             "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
                 "&current=temperature_2m,weather_code,is_day" +
-                "&hourly=temperature_2m,weather_code,is_day" +
-                "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
+                "&hourly=temperature_2m,weather_code,is_day,precipitation_probability" +
+                "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset" +
                 "&timezone=auto&forecast_days=7"
         )
         val conn = (url.openConnection() as HttpURLConnection).apply {
@@ -100,8 +121,12 @@ object WeatherRepo {
         val htemp = h.getJSONArray("temperature_2m")
         val hcode = h.getJSONArray("weather_code")
         val hday = h.getJSONArray("is_day")
+        val hrain = h.optJSONArray("precipitation_probability")
         val hours = (0 until ht.length()).map {
-            HourWx(LocalDateTime.parse(ht.getString(it)), htemp.getDouble(it).roundToInt(), hcode.getInt(it), hday.getInt(it) == 1)
+            HourWx(
+                LocalDateTime.parse(ht.getString(it)), htemp.getDouble(it).roundToInt(), hcode.getInt(it), hday.getInt(it) == 1,
+                if (hrain == null || hrain.isNull(it)) 0 else hrain.getInt(it),
+            )
         }
         val d = o.getJSONObject("daily")
         val dt = d.getJSONArray("time")
@@ -109,11 +134,15 @@ object WeatherRepo {
         val dmax = d.getJSONArray("temperature_2m_max")
         val dmin = d.getJSONArray("temperature_2m_min")
         val drain = d.getJSONArray("precipitation_probability_max")
+        val dsr = d.optJSONArray("sunrise")
+        val dss = d.optJSONArray("sunset")
         val days = (0 until dt.length()).map {
             DayWx(
                 LocalDate.parse(dt.getString(it)), dcode.getInt(it),
                 dmax.getDouble(it).roundToInt(), dmin.getDouble(it).roundToInt(),
-                if (drain.isNull(it)) 0 else drain.getInt(it)
+                if (drain.isNull(it)) 0 else drain.getInt(it),
+                dsr?.optString(it)?.takeIf { s -> s.isNotEmpty() }?.let { s -> LocalDateTime.parse(s) },
+                dss?.optString(it)?.takeIf { s -> s.isNotEmpty() }?.let { s -> LocalDateTime.parse(s) },
             )
         }
         return Weather(

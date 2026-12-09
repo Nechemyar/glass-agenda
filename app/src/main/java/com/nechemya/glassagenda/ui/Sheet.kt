@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Switch
@@ -47,6 +48,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,6 +84,7 @@ import com.nechemya.glassagenda.data.Fmt
 import com.nechemya.glassagenda.data.Weather
 import com.nechemya.glassagenda.data.WeatherRepo
 import com.nechemya.glassagenda.data.WxCode
+import com.nechemya.glassagenda.data.WxItem
 import com.nechemya.glassagenda.widget.AgendaWidget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -89,9 +93,11 @@ import java.time.LocalDate
 import kotlin.math.roundToInt
 
 // ---------- design tokens ----------
-// Sizes follow the Niagara agenda (measured from a screenshot) on a 4dp grid, plus Material 3's
-// bottom sheet spec: 28dp top corners, 32×4dp handle in a 48dp touch area, 56dp positional and
-// 125dp/s velocity thresholds for dismissing. Type: 15 / 18 / 24sp (≈1.25), weights 400 + 500.
+// Sizes follow the Niagara agenda (measured from a screenshot) on a 4dp grid.
+// Motion follows iOS 26: a partial-height sheet floats inset from the screen edges with corners
+// that follow the display, the background dims with it (no blur), and it moves on Apple's
+// `.smooth` spring (duration 0.5s, bounce 0 → stiffness ≈ 158, critically damped). Dismiss uses
+// 56dp / 125dp·s⁻¹ thresholds. Type: 15 / 18 / 24sp (≈1.25), weights 400 + 500.
 
 @OptIn(ExperimentalTextApi::class)
 private val Outfit = FontFamily(
@@ -106,6 +112,8 @@ class Palette(dark: Boolean) {
     val fg2 = if (dark) Color(0xB8FFFFFF) else Color(0xAD1C1016)
     val title = if (dark) Color(0xFFF7CFE0) else Color(0xFF8E2A5C)
     val pink = if (dark) Color(0xFFFF9AC8) else Color(0xFFB0306E)
+    val box = if (dark) Color(0x14FFFFFF) else Color(0x0F1C1016)
+    val rain = if (dark) Color(0xFF8FC8FF) else Color(0xFF1F5FA8)
 }
 
 private object T {
@@ -153,13 +161,17 @@ fun GlassSheet(closeSignal: Int, onClosed: () -> Unit, content: @Composable (Pal
                 },
                 positionalThreshold = { with(density) { 56.dp.toPx() } },
                 velocityThreshold = { with(density) { 125.dp.toPx() } },
-                snapAnimationSpec = spring(dampingRatio = 0.9f, stiffness = 700f),
+                snapAnimationSpec = spring(dampingRatio = 1f, stiffness = 158f),
                 decayAnimationSpec = exponentialDecay(),
             )
         }
         var opened by remember { mutableStateOf(false) }
 
-        LaunchedEffect(Unit) { state.animateTo(SheetPos.Open) }
+        // Let the first frame draw (sheet off-screen) before animating, so the start isn't dropped.
+        LaunchedEffect(Unit) {
+            withFrameNanos { }
+            state.animateTo(SheetPos.Open)
+        }
         LaunchedEffect(state) {
             snapshotFlow { state.settledValue }.collect {
                 if (it == SheetPos.Open) opened = true
@@ -195,19 +207,27 @@ fun GlassSheet(closeSignal: Int, onClosed: () -> Unit, content: @Composable (Pal
             }
         }
 
-        // Home screen stays visible above; tapping it closes the sheet.
+        // Home screen stays visible; it dims in step with the sheet, and tapping it closes the sheet.
         Box(
             Modifier
                 .fillMaxSize()
+                .drawBehind {
+                    val off = if (state.offset.isNaN()) hPx else state.offset
+                    val progress = (1f - off / hPx).coerceIn(0f, 1f)
+                    drawRect(Color.Black, alpha = 0.38f * progress)
+                }
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close") {
                     scope.launch { state.animateTo(SheetPos.Closed) }
                 }
         )
 
-        val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        // iOS 26 inset sheet: 8dp from the edges, corners that echo the display's.
+        val shape = RoundedCornerShape(36.dp)
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
                 .fillMaxWidth()
                 .height(sheetHeight)
                 .offset { IntOffset(0, (if (state.offset.isNaN()) hPx else state.offset).roundToInt()) }
@@ -261,8 +281,8 @@ fun AgendaContent(
 
     val today = snap?.today ?: LocalDate.now()
     LazyColumn(
-        Modifier.fillMaxSize().navigationBarsPadding(),
-        contentPadding = PaddingValues(start = T.margin, end = T.margin, bottom = 32.dp),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = T.margin - 8.dp, end = T.margin - 8.dp, bottom = 32.dp),
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -318,7 +338,7 @@ fun AgendaContent(
                 }
             }
         } else {
-            item { Column { Spacer(Modifier.height(20.dp)); HourlyStrip(p, weather) } }
+            item { Column { Spacer(Modifier.height(20.dp)); WeatherBox(p, weather) } }
 
             if (!hasCalendar) {
                 item {
@@ -409,17 +429,50 @@ private fun WeatherHeader(p: Palette, wx: Weather?) {
     }
 }
 
+/** Niagara-style weather box: rounded, horizontally scrollable, with sunrise/sunset slotted in. */
 @Composable
-private fun HourlyStrip(p: Palette, wx: Weather?) {
-    val hours = wx?.nextHours(6) ?: return
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        hours.forEachIndexed { i, h ->
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                BasicText(if (i == 0) "Now" else "%02d".format(h.time.hour), style = style(T.small, p.fg2))
-                Spacer(Modifier.height(6.dp))
-                Image(painterResource(WxCode.icon(h.code, h.isDay)), contentDescription = WxCode.label(h.code), modifier = Modifier.size(28.dp))
-                Spacer(Modifier.height(6.dp))
-                BasicText("${h.temp}°", style = style(T.body, p.fg, medium = true))
+private fun WeatherBox(p: Palette, wx: Weather?) {
+    val items = wx?.timeline(24) ?: return
+    LazyRow(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(p.box),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 14.dp),
+    ) {
+        items(items.size) { i ->
+            val it = items[i]
+            Column(Modifier.width(64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                when (it) {
+                    is WxItem.Hour -> {
+                        BasicText(if (it.now) "Now" else "%02d".format(it.h.time.hour), style = style(T.small, p.fg2))
+                        Spacer(Modifier.height(8.dp))
+                        Image(painterResource(WxCode.icon(it.h.code, it.h.isDay)), contentDescription = WxCode.label(it.h.code), modifier = Modifier.size(28.dp))
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            BasicText("${it.h.temp}°", style = style(T.small, p.fg, medium = true))
+                            if (it.h.rainChance >= 10) {
+                                Spacer(Modifier.width(3.dp))
+                                BasicText("${it.h.rainChance}%", style = style(12, p.rain))
+                            }
+                        }
+                    }
+                    is WxItem.Sun -> {
+                        BasicText(Fmt.hhmm(it.time), style = style(T.small, p.fg2))
+                        Spacer(Modifier.height(8.dp))
+                        Image(
+                            painterResource(if (it.rise) R.drawable.ic_wx_sunrise else R.drawable.ic_wx_sunset),
+                            contentDescription = if (it.rise) "Sunrise" else "Sunset",
+                            modifier = Modifier.size(28.dp),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Image(
+                            painterResource(if (it.rise) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
             }
         }
     }

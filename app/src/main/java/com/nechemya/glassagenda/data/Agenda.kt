@@ -10,6 +10,7 @@ object Fmt {
     private val hhmm = DateTimeFormatter.ofPattern("HH:mm")
     private val dayHeader = DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault())
 
+    fun hhmm(t: java.time.LocalDateTime): String = t.format(hhmm)
     fun time(ms: Long): String = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(hhmm)
     fun range(e: AgendaEvent): String = "${time(e.begin)}–${time(e.end)}"
     fun dayHeader(d: LocalDate): String = d.format(dayHeader)
