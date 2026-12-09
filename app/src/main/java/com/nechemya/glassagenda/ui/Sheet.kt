@@ -49,6 +49,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -165,6 +166,12 @@ fun GlassSheet(
 ) {
     val p = Palette(isSystemInDarkTheme())
     val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    DisposableEffect(Unit) {
+        com.nechemya.glassagenda.update.UiState.visible = true
+        com.nechemya.glassagenda.update.UpdateWorker.checkSoon(ctx.applicationContext)
+        onDispose { com.nechemya.glassagenda.update.UiState.visible = false }
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val sheetHeight = maxHeight * 0.75f
@@ -374,6 +381,7 @@ fun AgendaContent(
                         "Opens this sheet straight over your home screen instead of as an app.",
                         style = style(T.small, p.fg2),
                     )
+                    UpdatesSection(p)
                 }
             }
         } else {
@@ -425,6 +433,35 @@ fun AgendaContent(
             }
         }
     }
+}
+
+@Composable
+private fun UpdatesSection(p: Palette) {
+    val ctx = LocalContext.current
+    var allowed by remember { mutableStateOf(ctx.packageManager.canRequestPackageInstalls()) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycle) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) allowed = ctx.packageManager.canRequestPackageInstalls()
+        }
+        lifecycle.lifecycle.addObserver(obs)
+        onDispose { lifecycle.lifecycle.removeObserver(obs) }
+    }
+    Spacer(Modifier.height(T.dayGap))
+    BasicText("Updates", style = style(T.body, p.fg, medium = true))
+    Spacer(Modifier.height(4.dp))
+    SwitchRow(p, "Install updates automatically", null, checked = allowed) {
+        runCatching {
+            ctx.startActivity(
+                Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:${ctx.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+    BasicText(
+        "Version ${com.nechemya.glassagenda.update.Updater.currentVersion(ctx)}. New versions install when you close this sheet.",
+        style = style(T.small, p.fg2),
+    )
 }
 
 @Composable
