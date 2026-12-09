@@ -17,6 +17,9 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.anchoredDraggable
 import androidx.compose.foundation.gestures.animateTo
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -166,7 +169,8 @@ fun GlassSheet(
                 },
                 positionalThreshold = { with(density) { 56.dp.toPx() } },
                 velocityThreshold = { with(density) { 125.dp.toPx() } },
-                snapAnimationSpec = spring(dampingRatio = 1f, stiffness = 158f),
+                // Apple spring(duration: 0.5, bounce: 0.15): stiffness ≈ (2π/0.5)² ≈ 158, damping ≈ 1 − bounce.
+                snapAnimationSpec = spring(dampingRatio = 0.85f, stiffness = 158f),
                 decayAnimationSpec = exponentialDecay(),
             )
         }
@@ -522,10 +526,14 @@ private fun DayHeader(p: Palette, day: LocalDate, today: LocalDate, wx: Weather?
 
 @Composable
 private fun EventRow(p: Palette, e: AgendaEvent, snap: AgendaSnapshot, onClick: () -> Unit) {
+    val press = remember { MutableInteractionSource() }
+    val pressed by press.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.97f else 1f, spring(dampingRatio = 0.6f, stiffness = 800f), label = "press")
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick, role = Role.Button, onClickLabel = "Open ${e.title}")
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clickable(interactionSource = press, indication = null, onClick = onClick, role = Role.Button, onClickLabel = "Open ${e.title}")
             .padding(top = 4.dp, bottom = if (e.allDay) 4.dp else 10.dp),
     ) {
         Spacer(Modifier.width(T.barInset))
