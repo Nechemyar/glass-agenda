@@ -471,8 +471,20 @@ private fun UpdatesSection(p: Palette) {
             )
         }
     }
+    var checking by remember { mutableStateOf(false) }
     BasicText(
-        "Version ${com.nechemya.glassagenda.update.Updater.currentVersion(ctx)}. New versions install when you close this sheet.",
+        if (checking) "Checking… if there's a new version, it installs when you close this sheet." else "Check for updates now",
+        style = style(T.body, p.pink, medium = true),
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button) {
+                checking = true
+                com.nechemya.glassagenda.update.UpdateWorker.checkNow(ctx.applicationContext)
+            }
+            .padding(vertical = 12.dp),
+    )
+    BasicText(
+        "Version ${com.nechemya.glassagenda.update.Updater.currentVersion(ctx)}. If Play Protect asks, tap More details, then Install anyway. If you dismiss it, it tries again next time you open this.",
         style = style(T.small, p.fg2),
     )
 }

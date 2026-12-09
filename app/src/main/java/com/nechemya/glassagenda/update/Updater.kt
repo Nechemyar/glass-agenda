@@ -147,6 +147,18 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             )
         }
 
+        /** Manual check: replaces any pending check so a dismissed install can be retried straight away. */
+        fun checkNow(ctx: Context) {
+            WorkManager.getInstance(ctx).enqueueUniqueWork(
+                "self-update-now",
+                ExistingWorkPolicy.REPLACE,
+                OneTimeWorkRequestBuilder<UpdateWorker>()
+                    .setConstraints(net)
+                    .setBackoffCriteria(BackoffPolicy.LINEAR, 15, TimeUnit.SECONDS)
+                    .build(),
+            )
+        }
+
         /** Check now (e.g. when the sheet opens); installs once the sheet is closed. */
         fun checkSoon(ctx: Context) {
             WorkManager.getInstance(ctx).enqueueUniqueWork(
