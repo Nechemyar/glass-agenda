@@ -46,7 +46,11 @@ object OverlaySheet {
 
         val compose = ComposeView(app).apply {
             setContent {
-                GlassSheet(closeSignal = closeSignal.intValue, onClosed = { hide(app) }) { p ->
+                GlassSheet(
+                    closeSignal = closeSignal.intValue,
+                    onClosed = { hide(app) },
+                    onProgress = { setBlur(app, it) },
+                ) { p ->
                     AgendaContent(
                         p = p,
                         reloadKey = 0,
@@ -73,15 +77,39 @@ object OverlaySheet {
             PixelFormat.TRANSLUCENT,
         ).apply {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            setFitInsetsTypes(0)
+            // Stay clear of the gesture bar so swipe-home / recents still reach the system.
+            setFitInsetsTypes(android.view.WindowInsets.Type.navigationBars())
         }
+        if (wm.isCrossWindowBlurEnabled) {
+            lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+            lp.blurBehindRadius = 0
+        }
+        params = lp
         wm.addView(frame, lp)
         owner.resume()
         root = frame
         this.owner = owner
     }
 
+    private var params: WindowManager.LayoutParams? = null
+    private var lastBlur = -1
+
+    /** Blur grows with the sheet (0 → 28dp) and fades as it closes; skipped if the system has blur off. */
+    private fun setBlur(context: Context, progress: Float) {
+        val v = root ?: return
+        val lp = params ?: return
+        val wm = context.getSystemService(WindowManager::class.java) ?: return
+        if (!wm.isCrossWindowBlurEnabled) return
+        val px = (28 * context.resources.displayMetrics.density * progress).toInt()
+        if (kotlin.math.abs(px - lastBlur) < 2 && px != 0) return
+        lastBlur = px
+        lp.blurBehindRadius = px
+        runCatching { wm.updateViewLayout(v, lp) }
+    }
+
     fun hide(context: Context) {
+        params = null
+        lastBlur = -1
         val v = root ?: return
         root = null
         runCatching { context.applicationContext.getSystemService(WindowManager::class.java)?.removeView(v) }

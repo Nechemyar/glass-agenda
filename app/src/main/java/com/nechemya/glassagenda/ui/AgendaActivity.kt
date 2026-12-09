@@ -61,7 +61,11 @@ class AgendaActivity : ComponentActivity() {
             }
             BackHandler { closeSignal++ }
 
-            GlassSheet(closeSignal = closeSignal, onClosed = { finish() }) { p ->
+            GlassSheet(
+                closeSignal = closeSignal,
+                onClosed = { finish() },
+                onProgress = { setBlur(it) },
+            ) { p ->
                 AgendaContent(
                     p = p,
                     reloadKey = reload,
@@ -77,6 +81,20 @@ class AgendaActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    private var lastBlur = -1
+
+    /** Same progressive blur as the overlay, for the in-app fallback. */
+    private fun setBlur(progress: Float) {
+        if (!windowManager.isCrossWindowBlurEnabled) return
+        val px = (28 * resources.displayMetrics.density * progress).toInt()
+        if (kotlin.math.abs(px - lastBlur) < 2 && px != 0) return
+        lastBlur = px
+        val lp = window.attributes
+        lp.flags = lp.flags or android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+        lp.blurBehindRadius = px
+        window.attributes = lp
     }
 
     override fun finish() {

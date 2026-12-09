@@ -145,7 +145,12 @@ private enum class SheetPos { Open, Closed }
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun GlassSheet(closeSignal: Int, onClosed: () -> Unit, content: @Composable (Palette) -> Unit) {
+fun GlassSheet(
+    closeSignal: Int,
+    onClosed: () -> Unit,
+    onProgress: (Float) -> Unit = {},
+    content: @Composable (Palette) -> Unit,
+) {
     val p = Palette(isSystemInDarkTheme())
     val scope = rememberCoroutineScope()
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -177,6 +182,11 @@ fun GlassSheet(closeSignal: Int, onClosed: () -> Unit, content: @Composable (Pal
                 if (it == SheetPos.Open) opened = true
                 if (it == SheetPos.Closed && opened) onClosed()
             }
+        }
+        // Report 0..1 open progress every frame, so the host can drive the background blur with it.
+        LaunchedEffect(state) {
+            snapshotFlow { if (state.offset.isNaN()) 0f else (1f - state.offset / hPx).coerceIn(0f, 1f) }
+                .collect { onProgress(it) }
         }
         LaunchedEffect(closeSignal) {
             if (closeSignal > 0) state.animateTo(SheetPos.Closed)
@@ -214,7 +224,7 @@ fun GlassSheet(closeSignal: Int, onClosed: () -> Unit, content: @Composable (Pal
                 .drawBehind {
                     val off = if (state.offset.isNaN()) hPx else state.offset
                     val progress = (1f - off / hPx).coerceIn(0f, 1f)
-                    drawRect(Color.Black, alpha = 0.38f * progress)
+                    drawRect(Color.Black, alpha = 0.28f * progress)
                 }
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close") {
                     scope.launch { state.animateTo(SheetPos.Closed) }
