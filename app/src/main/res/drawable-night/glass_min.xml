@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Round 5 "minimal" light glass: rgba(255,214,236,.16) fill, 1px rim at 22%, a brighter top edge.
+     No live blur is possible in a widget, so a soft top-to-bottom sheen stands in for frosting. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:angle="270" android:startColor="#38FFE3F1" android:endColor="#1FFFD6EC" />
+            <corners android:radius="26dp" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <stroke android:width="1dp" android:color="#38FFFFFF" />
+            <corners android:radius="26dp" />
+        </shape>
+    </item>
+    <item android:left="20dp" android:right="20dp" android:top="0.5dp" android:gravity="top" android:height="1dp">
+        <shape android:shape="rectangle"><solid android:color="#73FFFFFF" /></shape>
+    </item>
+</layer-list>

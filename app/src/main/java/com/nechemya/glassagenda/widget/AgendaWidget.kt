@@ -76,7 +76,8 @@ class AgendaWidget : GlanceAppWidget() {
         provideContent {
             Box(
                 modifier = GlanceModifier.fillMaxSize().clickable(
-                    if (overlay) actionRunCallback<OpenSheetAction>() else actionStartActivity<AgendaActivity>()
+                    if (overlay) actionRunCallback<OpenSheetAction>() else actionStartActivity<AgendaActivity>(),
+                    rippleOverride = R.drawable.no_ripple, // no white flash on tap
                 ),
             ) {
                 if (!hasCalendar) {
@@ -101,37 +102,120 @@ private val CellGap = 8.dp
 
 @Composable
 private fun WidgetBody(snap: AgendaSnapshot, wx: Weather?) {
-    val up = snap.upcomingTimed
-    val tomorrow = snap.today.plusDays(1)
+    // Round 5 "minimal": one light glass panel per widget, just what's next and the weather.
     when (LocalSize.current) {
-        AgendaWidget.ROW -> Row(GlanceModifier.fillMaxSize()) {
-            Panel(GlanceModifier.defaultWeight().fillMaxHeight()) {
-                Row(GlanceModifier.fillMaxSize()) {
-                    WeatherCell(GlanceModifier.defaultWeight().fillMaxHeight(), wx)
-                    Spacer(GlanceModifier.width(CellGap))
-                    EventCell(GlanceModifier.defaultWeight().fillMaxHeight(), up.getOrNull(0), snap)
-                }
-            }
-            Spacer(GlanceModifier.width(PanelGap))
-            Panel(GlanceModifier.defaultWeight().fillMaxHeight()) {
-                Row(GlanceModifier.fillMaxSize()) {
-                    TomorrowCell(GlanceModifier.defaultWeight().fillMaxHeight(), wx, tomorrow)
-                    Spacer(GlanceModifier.width(CellGap))
-                    EventCell(GlanceModifier.defaultWeight().fillMaxHeight(), up.getOrNull(1), snap)
-                }
-            }
-        }
-
-        AgendaWidget.WIDE -> TwoPanels(GlanceModifier.fillMaxSize(), snap, wx)
-
+        AgendaWidget.ROW -> MinRow(snap, wx)
+        AgendaWidget.WIDE -> MinWide(GlanceModifier.fillMaxSize(), snap, wx)
         AgendaWidget.TALL -> Column(GlanceModifier.fillMaxSize()) {
-            TwoPanels(GlanceModifier.fillMaxWidth().defaultWeight(), snap, wx)
+            MinWide(GlanceModifier.fillMaxWidth().defaultWeight(), snap, wx)
             Spacer(GlanceModifier.height(PanelGap))
             ListPanel(GlanceModifier.fillMaxWidth().defaultWeight(), snap, wx)
         }
+        else -> MinSquare(snap, wx)
+    }
+}
 
-        else -> Panel(GlanceModifier.fillMaxSize()) { // SQUARE: one folder with four cells
-            FourCells(snap, wx)
+@Composable
+private fun MinPanel(modifier: GlanceModifier, h: Int = 16, v: Int = 16, content: @Composable () -> Unit) {
+    Box(modifier.background(ImageProvider(R.drawable.glass_min)).padding(horizontal = h.dp, vertical = v.dp)) { content() }
+}
+
+@Composable
+private fun WxNow(wx: Weather?) {
+    if (wx == null) return
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Image(ImageProvider(WxCode.icon(wx.code, wx.isDay)), WxCode.label(wx.code), GlanceModifier.size(22.dp))
+        Spacer(GlanceModifier.width(6.dp))
+        Label("${wx.temp}°", 20)
+    }
+}
+
+@Composable
+private fun WxDay(wx: Weather?, date: LocalDate) {
+    val d = wx?.day(date) ?: return
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Image(ImageProvider(WxCode.icon(d.code, true)), WxCode.label(d.code), GlanceModifier.size(22.dp))
+        Spacer(GlanceModifier.width(6.dp))
+        Label("${d.max}°", 20)
+    }
+}
+
+/** Vertical colour bar + bold title + quieter second line. */
+@Composable
+private fun Block(color: Int?, title: String, sub: String, titleSize: Int = 22) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (color != null) {
+            Box(GlanceModifier.width(3.dp).height(42.dp).cornerRadius(2.dp).background(FixedColor(Color(color)))) {}
+            Spacer(GlanceModifier.width(10.dp))
+        }
+        Column {
+            Label(title, titleSize)
+            if (sub.isNotEmpty()) Label(sub, 15, bold = false)
+        }
+    }
+}
+
+private fun nextLine(e: AgendaEvent, snap: AgendaSnapshot): String {
+    val day = snap.dayLabel(e)
+    val rel = Fmt.relative(e)
+    return listOf(Fmt.time(e.begin), if (day.isNotEmpty()) day else rel).filter { it.isNotEmpty() }.joinToString(" · ")
+}
+
+@Composable
+private fun NextBlock(snap: AgendaSnapshot) {
+    val e = snap.next
+    if (e == null) Block(null, "Nothing next", "Enjoy the gap") else Block(e.color, e.title, nextLine(e, snap))
+}
+
+@Composable
+private fun MinSquare(snap: AgendaSnapshot, wx: Weather?) {
+    MinPanel(GlanceModifier.fillMaxSize()) {
+        Column(GlanceModifier.fillMaxSize()) {
+            WxNow(wx)
+            Spacer(GlanceModifier.defaultWeight())
+            NextBlock(snap)
+        }
+    }
+}
+
+@Composable
+private fun MinRow(snap: AgendaSnapshot, wx: Weather?) {
+    MinPanel(GlanceModifier.fillMaxSize(), v = 0) {
+        Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            Box(GlanceModifier.defaultWeight()) {
+                val e = snap.next
+                if (e == null) Block(null, "Nothing next", "", 20) else Block(e.color, e.title, nextLine(e, snap), 20)
+            }
+            Spacer(GlanceModifier.width(12.dp))
+            WxNow(wx)
+        }
+    }
+}
+
+@Composable
+private fun MinWide(modifier: GlanceModifier, snap: AgendaSnapshot, wx: Weather?) {
+    val tomorrow = snap.today.plusDays(1)
+    val tm = snap.forDay(tomorrow)
+    val first = tm.firstOrNull { !it.allDay } ?: tm.firstOrNull()
+    MinPanel(modifier) {
+        Row(GlanceModifier.fillMaxSize()) {
+            Column(GlanceModifier.defaultWeight().fillMaxHeight()) {
+                WxNow(wx)
+                Spacer(GlanceModifier.defaultWeight())
+                NextBlock(snap)
+            }
+            Spacer(GlanceModifier.width(20.dp))
+            Column(GlanceModifier.defaultWeight().fillMaxHeight()) {
+                WxDay(wx, tomorrow)
+                Spacer(GlanceModifier.defaultWeight())
+                if (first == null) {
+                    Block(null, "Tomorrow", "Nothing planned")
+                } else {
+                    val more = if (tm.size > 1) " · +${tm.size - 1}" else ""
+                    val time = if (first.allDay) "" else " ${Fmt.time(first.begin)}"
+                    Block(first.color, "Tomorrow", "${first.title}$time$more")
+                }
+            }
         }
     }
 }
@@ -290,7 +374,7 @@ private fun ListPanel(modifier: GlanceModifier, snap: AgendaSnapshot, wx: Weathe
     val tw = wx?.day(tomorrow)
     Column(
         modifier = modifier
-            .background(ImageProvider(R.drawable.tile_glass_big))
+            .background(ImageProvider(R.drawable.glass_min))
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         if (later.isNotEmpty()) {

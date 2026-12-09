@@ -689,6 +689,7 @@ private fun openEvent(context: Context, e: AgendaEvent) {
         .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, e.begin)
         .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, e.end)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    OverlaySheet.hide(context) // otherwise the calendar opens underneath the sheet
     runCatching { context.startActivity(intent) }
 }
 
@@ -700,5 +701,6 @@ private fun newEvent(context: Context, day: LocalDate) {
         .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
         .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, start + 60 * 60 * 1000L)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    OverlaySheet.hide(context)
     runCatching { context.startActivity(intent) }
 }
