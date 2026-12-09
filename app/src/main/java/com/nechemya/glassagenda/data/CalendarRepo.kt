@@ -11,6 +11,13 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 
 /** One event instance, already placed on a local day. */
+data class CalendarInfo(
+    val id: Long,
+    val name: String,
+    val account: String,
+    val color: Int,
+)
+
 data class AgendaEvent(
     val eventId: Long,
     val title: String,
@@ -23,6 +30,46 @@ data class AgendaEvent(
 )
 
 object CalendarRepo {
+
+    private const val PREFS = "calendars"
+    private const val KEY_EXCLUDED = "excluded"
+
+    /** Calendar ids the user switched off. */
+    fun excluded(context: Context): Set<Long> =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getStringSet(KEY_EXCLUDED, emptySet())!!.mapNotNull { it.toLongOrNull() }.toSet()
+
+    fun setIncluded(context: Context, id: Long, included: Boolean) {
+        val now = excluded(context).toMutableSet()
+        if (included) now.remove(id) else now.add(id)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putStringSet(KEY_EXCLUDED, now.map { it.toString() }.toSet()).apply()
+    }
+
+    /** Every calendar on the phone that is synced and visible in the calendar app. */
+    fun calendars(context: Context): List<CalendarInfo> {
+        if (!hasPermission(context)) return emptyList()
+        val out = mutableListOf<CalendarInfo>()
+        try {
+            context.contentResolver.query(
+                CalendarContract.Calendars.CONTENT_URI,
+                arrayOf(
+                    CalendarContract.Calendars._ID,
+                    CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+                    CalendarContract.Calendars.ACCOUNT_NAME,
+                    CalendarContract.Calendars.CALENDAR_COLOR,
+                ),
+                "${CalendarContract.Calendars.VISIBLE} = 1", null,
+                "${CalendarContract.Calendars.ACCOUNT_NAME} ASC, ${CalendarContract.Calendars.CALENDAR_DISPLAY_NAME} ASC",
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    out += CalendarInfo(c.getLong(0), c.getString(1) ?: "Calendar", c.getString(2) ?: "", c.getInt(3))
+                }
+            }
+        } catch (_: SecurityException) {
+        }
+        return out
+    }
 
     fun hasPermission(context: Context): Boolean =
         context.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
@@ -50,7 +97,9 @@ object CalendarRepo {
             CalendarContract.Instances.ALL_DAY,
             CalendarContract.Instances.DISPLAY_COLOR,
             CalendarContract.Instances.SELF_ATTENDEE_STATUS,
+            CalendarContract.Instances.CALENDAR_ID,
         )
+        val skip = excluded(context)
 
         val out = mutableListOf<AgendaEvent>()
         try {
@@ -59,6 +108,7 @@ object CalendarRepo {
                 "${CalendarContract.Instances.BEGIN} ASC"
             )?.use { c ->
                 while (c.moveToNext()) {
+                    if (c.getLong(7) in skip) continue
                     val status = c.getInt(6)
                     if (status == CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED) continue
                     val allDay = c.getInt(4) == 1

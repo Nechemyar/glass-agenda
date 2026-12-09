@@ -15,6 +15,7 @@ import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.action.actionStartActivity
+import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
@@ -71,12 +72,15 @@ class AgendaWidget : GlanceAppWidget() {
             CalendarRepo.events(context, today, 2) to WeatherRepo.get(context, maxAgeMs = 60 * 60 * 1000L)
         }
         val snap = AgendaSnapshot(today, events)
+        val overlay = android.provider.Settings.canDrawOverlays(context)
         provideContent {
             Box(
-                modifier = GlanceModifier.fillMaxSize().clickable(actionStartActivity<AgendaActivity>()),
+                modifier = GlanceModifier.fillMaxSize().clickable(
+                    if (overlay) actionRunCallback<OpenSheetAction>() else actionStartActivity<AgendaActivity>()
+                ),
             ) {
                 if (!hasCalendar) {
-                    Tile(GlanceModifier.fillMaxSize(), big = true) {
+                    Panel(GlanceModifier.fillMaxSize()) {
                         Label("Tap to allow calendar", 15)
                     }
                 } else {
@@ -90,77 +94,91 @@ class AgendaWidget : GlanceAppWidget() {
 // ---- colours (day = light home screen, night = dark) ----
 private val Fg = ColorProvider(day = Color(0xFF1C1016), night = Color.White)
 
+// Folder geometry on the ColorOS home screen: 2×2-cell panels, ~32dp apart, 26dp corners,
+// with icon-like cells inside. Measured from the user's screenshot.
+private val PanelGap = 32.dp
+private val CellGap = 8.dp
+
 @Composable
 private fun WidgetBody(snap: AgendaSnapshot, wx: Weather?) {
     val up = snap.upcomingTimed
     val tomorrow = snap.today.plusDays(1)
-    val gap = 8.dp
     when (LocalSize.current) {
         AgendaWidget.ROW -> Row(GlanceModifier.fillMaxSize()) {
-            WeatherTile(GlanceModifier.defaultWeight().fillMaxHeight(), wx)
-            Spacer(GlanceModifier.width(gap))
-            EventTile(GlanceModifier.defaultWeight().fillMaxHeight(), up.getOrNull(0), snap)
-            Spacer(GlanceModifier.width(gap))
-            TomorrowTile(GlanceModifier.defaultWeight().fillMaxHeight(), wx, tomorrow)
-            Spacer(GlanceModifier.width(gap))
-            EventTile(GlanceModifier.defaultWeight().fillMaxHeight(), up.getOrNull(1), snap)
+            Panel(GlanceModifier.defaultWeight().fillMaxHeight()) {
+                Row(GlanceModifier.fillMaxSize()) {
+                    WeatherCell(GlanceModifier.defaultWeight().fillMaxHeight(), wx)
+                    Spacer(GlanceModifier.width(CellGap))
+                    EventCell(GlanceModifier.defaultWeight().fillMaxHeight(), up.getOrNull(0), snap)
+                }
+            }
+            Spacer(GlanceModifier.width(PanelGap))
+            Panel(GlanceModifier.defaultWeight().fillMaxHeight()) {
+                Row(GlanceModifier.fillMaxSize()) {
+                    TomorrowCell(GlanceModifier.defaultWeight().fillMaxHeight(), wx, tomorrow)
+                    Spacer(GlanceModifier.width(CellGap))
+                    EventCell(GlanceModifier.defaultWeight().fillMaxHeight(), up.getOrNull(1), snap)
+                }
+            }
         }
 
-        AgendaWidget.WIDE -> WideBlock(GlanceModifier.fillMaxSize(), snap, wx)
+        AgendaWidget.WIDE -> TwoPanels(GlanceModifier.fillMaxSize(), snap, wx)
 
         AgendaWidget.TALL -> Column(GlanceModifier.fillMaxSize()) {
-            WideBlock(GlanceModifier.fillMaxWidth().height(160.dp), snap, wx)
-            Spacer(GlanceModifier.height(gap))
-            ListTile(GlanceModifier.fillMaxWidth().defaultWeight(), snap, wx)
+            TwoPanels(GlanceModifier.fillMaxWidth().defaultWeight(), snap, wx)
+            Spacer(GlanceModifier.height(PanelGap))
+            ListPanel(GlanceModifier.fillMaxWidth().defaultWeight(), snap, wx)
         }
 
-        else -> Column(GlanceModifier.fillMaxSize()) { // SQUARE
-            Row(GlanceModifier.fillMaxWidth().defaultWeight()) {
-                WeatherTile(GlanceModifier.defaultWeight().fillMaxHeight(), wx)
-                Spacer(GlanceModifier.width(gap))
-                EventTile(GlanceModifier.defaultWeight().fillMaxHeight(), up.getOrNull(0), snap)
-            }
-            Spacer(GlanceModifier.height(gap))
-            Row(GlanceModifier.fillMaxWidth().defaultWeight()) {
-                TomorrowTile(GlanceModifier.defaultWeight().fillMaxHeight(), wx, tomorrow)
-                Spacer(GlanceModifier.width(gap))
-                EventTile(GlanceModifier.defaultWeight().fillMaxHeight(), up.getOrNull(1), snap)
-            }
+        else -> Panel(GlanceModifier.fillMaxSize()) { // SQUARE: one folder with four cells
+            FourCells(snap, wx)
         }
     }
 }
 
 @Composable
-private fun WideBlock(modifier: GlanceModifier, snap: AgendaSnapshot, wx: Weather?) {
-    val up = snap.upcomingTimed
-    val gap = 8.dp
+private fun TwoPanels(modifier: GlanceModifier, snap: AgendaSnapshot, wx: Weather?) {
     Row(modifier) {
-        NextTile(GlanceModifier.defaultWeight().fillMaxHeight(), snap.next, snap)
-        Spacer(GlanceModifier.width(gap))
-        Column(GlanceModifier.defaultWeight().fillMaxHeight()) {
-            Row(GlanceModifier.fillMaxWidth().defaultWeight()) {
-                WeatherTile(GlanceModifier.defaultWeight().fillMaxHeight(), wx)
-                Spacer(GlanceModifier.width(gap))
-                TomorrowTile(GlanceModifier.defaultWeight().fillMaxHeight(), wx, snap.today.plusDays(1))
-            }
-            Spacer(GlanceModifier.height(gap))
-            Row(GlanceModifier.fillMaxWidth().defaultWeight()) {
-                EventTile(GlanceModifier.defaultWeight().fillMaxHeight(), up.getOrNull(1), snap)
-                Spacer(GlanceModifier.width(gap))
-                EventTile(GlanceModifier.defaultWeight().fillMaxHeight(), up.getOrNull(2), snap)
-            }
+        NextPanel(GlanceModifier.defaultWeight().fillMaxHeight(), snap.next, snap)
+        Spacer(GlanceModifier.width(PanelGap))
+        Panel(GlanceModifier.defaultWeight().fillMaxHeight()) {
+            FourCells(snap, wx, skipFirst = true)
         }
     }
 }
 
-// ---- tiles ----
+@Composable
+private fun FourCells(snap: AgendaSnapshot, wx: Weather?, skipFirst: Boolean = false) {
+    val up = snap.upcomingTimed
+    val a = if (skipFirst) 1 else 0
+    Column(GlanceModifier.fillMaxSize()) {
+        Row(GlanceModifier.fillMaxWidth().defaultWeight()) {
+            WeatherCell(GlanceModifier.defaultWeight().fillMaxHeight(), wx)
+            Spacer(GlanceModifier.width(CellGap))
+            EventCell(GlanceModifier.defaultWeight().fillMaxHeight(), up.getOrNull(a), snap)
+        }
+        Spacer(GlanceModifier.height(CellGap))
+        Row(GlanceModifier.fillMaxWidth().defaultWeight()) {
+            TomorrowCell(GlanceModifier.defaultWeight().fillMaxHeight(), wx, snap.today.plusDays(1))
+            Spacer(GlanceModifier.width(CellGap))
+            EventCell(GlanceModifier.defaultWeight().fillMaxHeight(), up.getOrNull(a + 1), snap)
+        }
+    }
+}
+
+// ---- building blocks ----
 
 @Composable
-private fun Tile(modifier: GlanceModifier, big: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+private fun Panel(modifier: GlanceModifier, content: @Composable () -> Unit) {
+    Box(
+        modifier = modifier.background(ImageProvider(R.drawable.tile_glass_big)).padding(10.dp),
+    ) { content() }
+}
+
+@Composable
+private fun Cell(modifier: GlanceModifier, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier = modifier
-            .background(ImageProvider(if (big) R.drawable.tile_glass_big else R.drawable.tile_glass))
-            .padding(8.dp),
+        modifier = modifier.background(ImageProvider(R.drawable.tile_glass)).padding(6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalAlignment = Alignment.CenterHorizontally,
         content = content,
@@ -191,58 +209,57 @@ private fun Bar(color: Int, width: Int) {
 }
 
 @Composable
-private fun WeatherTile(modifier: GlanceModifier, wx: Weather?) {
-    Tile(modifier) {
+private fun WeatherCell(modifier: GlanceModifier, wx: Weather?) {
+    Cell(modifier) {
         if (wx == null) {
-            Label("—", 17)
+            Label("—", 15)
         } else {
             Image(
                 provider = ImageProvider(WxCode.icon(wx.code, wx.isDay)),
                 contentDescription = WxCode.label(wx.code),
-                modifier = GlanceModifier.size(26.dp),
+                modifier = GlanceModifier.size(22.dp),
             )
-            Spacer(GlanceModifier.height(4.dp))
-            Label("${wx.temp}°", 17)
+            Spacer(GlanceModifier.height(2.dp))
+            Label("${wx.temp}°", 15)
         }
     }
 }
 
 @Composable
-private fun TomorrowTile(modifier: GlanceModifier, wx: Weather?, date: LocalDate) {
+private fun TomorrowCell(modifier: GlanceModifier, wx: Weather?, date: LocalDate) {
     val d = wx?.day(date)
-    Tile(modifier) {
+    Cell(modifier) {
         if (d == null) {
-            Label("Tmrw", 13, bold = false)
+            Label("Tmrw", 12, bold = false)
         } else {
             Image(
                 provider = ImageProvider(WxCode.icon(d.code, true)),
                 contentDescription = "Tomorrow: ${WxCode.label(d.code)}",
-                modifier = GlanceModifier.size(22.dp),
+                modifier = GlanceModifier.size(20.dp),
             )
-            Spacer(GlanceModifier.height(2.dp))
             Label("${d.max}°", 15)
-            Label("Tmrw", 12, bold = false)
+            Label("Tmrw", 11, bold = false)
         }
     }
 }
 
 @Composable
-private fun EventTile(modifier: GlanceModifier, e: AgendaEvent?, snap: AgendaSnapshot) {
-    Tile(modifier) {
+private fun EventCell(modifier: GlanceModifier, e: AgendaEvent?, snap: AgendaSnapshot) {
+    Cell(modifier) {
         if (e == null) {
-            Label("Free", 15)
+            Label("Free", 13, bold = false)
         } else {
-            Bar(e.color, 18)
-            Spacer(GlanceModifier.height(6.dp))
-            Label(Fmt.time(e.begin), 17)
+            Bar(e.color, 16)
+            Spacer(GlanceModifier.height(4.dp))
+            Label(Fmt.time(e.begin), 15)
             val day = snap.dayLabel(e)
-            Label(if (day.isEmpty()) e.title else "$day · ${e.title}", 12, bold = false)
+            Label(if (day.isEmpty()) e.title else "$day · ${e.title}", 11, bold = false)
         }
     }
 }
 
 @Composable
-private fun NextTile(modifier: GlanceModifier, e: AgendaEvent?, snap: AgendaSnapshot) {
+private fun NextPanel(modifier: GlanceModifier, e: AgendaEvent?, snap: AgendaSnapshot) {
     Column(
         modifier = modifier
             .background(ImageProvider(R.drawable.tile_glass_big))
@@ -251,22 +268,22 @@ private fun NextTile(modifier: GlanceModifier, e: AgendaEvent?, snap: AgendaSnap
         horizontalAlignment = Alignment.Start,
     ) {
         if (e == null) {
-            Label("Nothing next", 17)
+            Label("Nothing next", 15)
             Label("Enjoy the gap", 13, bold = false)
         } else {
-            Bar(e.color, 28)
+            Bar(e.color, 24)
             Spacer(GlanceModifier.defaultWeight())
-            Label(Fmt.time(e.begin), 32)
+            Label(Fmt.time(e.begin), 28)
             val rel = Fmt.relative(e)
             val day = snap.dayLabel(e)
-            val sub = listOf(day, e.title, rel).filter { it.isNotEmpty() }.joinToString(" · ")
-            Label(sub, 15, bold = false)
+            Label(listOf(day, e.title).filter { it.isNotEmpty() }.joinToString(" · "), 13)
+            if (rel.isNotEmpty()) Label(rel, 13, bold = false)
         }
     }
 }
 
 @Composable
-private fun ListTile(modifier: GlanceModifier, snap: AgendaSnapshot, wx: Weather?) {
+private fun ListPanel(modifier: GlanceModifier, snap: AgendaSnapshot, wx: Weather?) {
     val tomorrow = snap.today.plusDays(1)
     val later = snap.forDay(snap.today).filter { !it.allDay && it != snap.next }
     val tmrw = snap.forDay(tomorrow)
@@ -282,28 +299,28 @@ private fun ListTile(modifier: GlanceModifier, snap: AgendaSnapshot, wx: Weather
             Spacer(GlanceModifier.height(6.dp))
         }
         Header("Tomorrow", if (tw == null) "" else "${tw.max}° / ${tw.min}° · ${WxCode.label(tw.code).lowercase()}")
-        val room = if (later.isNotEmpty()) 3 else 5
+        val room = if (later.isNotEmpty()) 2 else 4
         tmrw.take(room).forEach { ListRow(it) }
-        if (tmrw.size > room) Label("+${tmrw.size - room} more", 13, bold = false)
+        if (tmrw.size > room) Label("+${tmrw.size - room} more", 12, bold = false)
     }
 }
 
 @Composable
 private fun Header(left: String, right: String) {
-    Row(GlanceModifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(GlanceModifier.fillMaxWidth().padding(bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(GlanceModifier.defaultWeight()) { Label(left, 13) }
-        if (right.isNotEmpty()) Label(right, 13, bold = false)
+        if (right.isNotEmpty()) Label(right, 12, bold = false)
     }
 }
 
 @Composable
 private fun ListRow(e: AgendaEvent) {
-    Row(GlanceModifier.fillMaxWidth().height(26.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(GlanceModifier.fillMaxWidth().height(24.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            GlanceModifier.width(3.dp).height(16.dp).cornerRadius(2.dp).background(FixedColor(Color(e.color))),
+            GlanceModifier.width(3.dp).height(14.dp).cornerRadius(2.dp).background(FixedColor(Color(e.color))),
         ) {}
         Spacer(GlanceModifier.width(10.dp))
-        Box(GlanceModifier.defaultWeight()) { Label(e.title, 15) }
-        Label(if (e.allDay) "all day" else Fmt.time(e.begin), 13, bold = false)
+        Box(GlanceModifier.defaultWeight()) { Label(e.title, 14) }
+        Label(if (e.allDay) "all day" else Fmt.time(e.begin), 12, bold = false)
     }
 }
