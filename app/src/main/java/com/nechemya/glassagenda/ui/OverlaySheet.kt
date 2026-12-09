@@ -73,12 +73,18 @@ object OverlaySheet {
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             // Hardware acceleration must be asked for explicitly on windows added outside an Activity.
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            // No FLAG_LAYOUT_IN_SCREEN: it made the window ignore the fit-insets rule below and cover the
+            // gesture bar, so swipe-home / recents landed on our window instead of the system.
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT,
         ).apply {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             // Stay clear of the gesture bar so swipe-home / recents still reach the system.
-            setFitInsetsTypes(android.view.WindowInsets.Type.navigationBars())
+            setFitInsetsTypes(
+                android.view.WindowInsets.Type.navigationBars() or android.view.WindowInsets.Type.mandatorySystemGestures()
+            )
+            setFitInsetsSides(android.view.WindowInsets.Side.BOTTOM)
+            gravity = android.view.Gravity.TOP
         }
         if (wm.isCrossWindowBlurEnabled) {
             lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
@@ -112,7 +118,8 @@ object OverlaySheet {
         lastBlur = -1
         val v = root ?: return
         root = null
-        runCatching { context.applicationContext.getSystemService(WindowManager::class.java)?.removeView(v) }
+        val wm = context.applicationContext.getSystemService(WindowManager::class.java)
+        runCatching { wm?.removeViewImmediate(v) }.onFailure { runCatching { wm?.removeView(v) } }
         owner?.destroy()
         owner = null
     }

@@ -176,6 +176,8 @@ fun GlassSheet(
         val density = LocalDensity.current
         val sheetHeight = maxHeight * 0.75f
         val hPx = with(density) { sheetHeight.toPx() }
+        // Closed = the whole container height below, so no edge can peek out over the gesture bar.
+        val closedPx = with(density) { maxHeight.toPx() }
         // Anchors are set once the real height is known. The overlay's first layout pass can report
         // zero height; building anchors from that left the sheet unable to animate, drag or close.
         val state = remember {
@@ -188,15 +190,19 @@ fun GlassSheet(
                 decayAnimationSpec = exponentialDecay(),
             )
         }
-        var opened by remember { mutableStateOf(false) }
+        var shown by remember { mutableStateOf(false) }   // sheet has been on screen
         var started by remember { mutableStateOf(false) }
+        var finished by remember { mutableStateOf(false) }
+        val finish = {
+            if (!finished) { finished = true; onClosed() }
+        }
 
-        LaunchedEffect(hPx) {
-            if (hPx <= 0f) return@LaunchedEffect
+        LaunchedEffect(closedPx) {
+            if (closedPx <= 0f) return@LaunchedEffect
             state.updateAnchors(
                 DraggableAnchors {
                     SheetPos.Open at 0f
-                    SheetPos.Closed at hPx
+                    SheetPos.Closed at closedPx
                 },
                 if (started) state.targetValue else SheetPos.Closed,
             )
@@ -207,21 +213,28 @@ fun GlassSheet(
                 state.animateTo(SheetPos.Open)
             }
         }
+        // Closed means: it was on screen, and it has come to rest at the bottom. This no longer waits for
+        // the open spring to finish, so a quick swipe-down mid-bounce still removes the window.
         LaunchedEffect(state) {
-            snapshotFlow { state.settledValue }.collect {
-                if (it == SheetPos.Open) opened = true
-                if (it == SheetPos.Closed && opened) onClosed()
-            }
+            snapshotFlow { state.offset }.collect { o -> if (!o.isNaN() && o < closedPx - 2f) shown = true }
+        }
+        LaunchedEffect(state) {
+            snapshotFlow { shown && state.settledValue == SheetPos.Closed && !state.isAnimationRunning }
+                .collect { if (it) finish() }
         }
         fun close() {
             scope.launch {
-                if (hPx <= 0f || !started) onClosed() else state.animateTo(SheetPos.Closed)
+                if (closedPx <= 0f || !started) { finish(); return@launch }
+                // Backstop: whatever happens to the animation, the window is gone within a second.
+                launch { kotlinx.coroutines.delay(1000); finish() }
+                runCatching { state.animateTo(SheetPos.Closed) }
+                if (state.currentValue == SheetPos.Closed) finish()
             }
         }
 
         // Report 0..1 open progress every frame, so the host can drive the background blur with it.
         LaunchedEffect(state) {
-            snapshotFlow { if (state.offset.isNaN()) 0f else (1f - state.offset / hPx).coerceIn(0f, 1f) }
+            snapshotFlow { if (state.offset.isNaN()) 0f else (1f - state.offset / closedPx).coerceIn(0f, 1f) }
                 .collect { onProgress(it) }
         }
         LaunchedEffect(closeSignal) {
@@ -258,7 +271,7 @@ fun GlassSheet(
             Modifier
                 .fillMaxSize()
                 .drawBehind {
-                    val off = if (state.offset.isNaN()) hPx else state.offset
+                    val off = if (state.offset.isNaN()) closedPx else state.offset
                     val progress = (1f - off / hPx).coerceIn(0f, 1f)
                     drawRect(Color.Black, alpha = 0.28f * progress)
                 }
@@ -276,7 +289,7 @@ fun GlassSheet(
                 .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
                 .fillMaxWidth()
                 .height(sheetHeight)
-                .offset { IntOffset(0, (if (state.offset.isNaN()) hPx else state.offset).roundToInt()) }
+                .offset { IntOffset(0, (if (state.offset.isNaN()) closedPx else state.offset).roundToInt()) }
                 .nestedScroll(connection)
                 .anchoredDraggable(state, Orientation.Vertical)
                 .clip(shape)
