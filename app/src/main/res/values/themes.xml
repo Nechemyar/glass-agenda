@@ -1,16 +1,19 @@
 <resources>
     <style name="Theme.GlassAgenda" parent="android:Theme.Material.Light.NoActionBar" />
 
-    <style name="Theme.GlassAgenda.Sheet" parent="android:Theme.Material.Light.NoActionBar">
+    <!-- Overlay sheet: fully see-through window, no splash/starting window, home screen stays visible behind. -->
+    <style name="Theme.GlassAgenda.Sheet" parent="android:Theme.Translucent.NoTitleBar">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:windowShowWallpaper">false</item>
         <item name="android:windowBlurBehindEnabled">true</item>
-        <item name="android:windowBlurBehindRadius">40dp</item>
+        <item name="android:windowBlurBehindRadius">24dp</item>
         <item name="android:backgroundDimEnabled">true</item>
-        <item name="android:backgroundDimAmount">0.15</item>
+        <item name="android:backgroundDimAmount">0.12</item>
         <item name="android:windowAnimationStyle">@null</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">always</item>
     </style>
 </resources>

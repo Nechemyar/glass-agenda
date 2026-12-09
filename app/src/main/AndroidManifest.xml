@@ -18,6 +18,8 @@
             android:name=".ui.AgendaActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:taskAffinity="com.nechemya.glassagenda.sheet"
+            android:excludeFromRecents="true"
             android:theme="@style/Theme.GlassAgenda.Sheet">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

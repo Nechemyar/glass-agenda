@@ -88,6 +88,7 @@ class AgendaActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
         setContent { AgendaScreen(onClose = { finish() }) }
     }
 }
@@ -112,12 +113,29 @@ private class Palette(dark: Boolean) {
 private fun style(size: Int, color: Color, medium: Boolean = false) = TextStyle(
     fontFamily = Outfit,
     fontSize = size.sp,
-    lineHeight = (size * 1.3f).sp,
+    lineHeight = (size * 1.25f).sp,
     fontWeight = if (medium) FontWeight.Medium else FontWeight.Normal,
     color = color,
 )
 
 // ---------- screen ----------
+//
+// Sizes follow the user's Niagara agenda (measured from a screenshot) on a 4dp grid, and
+// Material 3's bottom sheet spec: 28dp top corners, 32×4dp drag handle in a 48dp touch area.
+// Type: 15 / 18 / 24sp (ratio ≈1.25), weights 400 + 500.
+
+private object T {
+    val margin = 32.dp          // side margin (Niagara ≈ 0.089 × screen width)
+    val barInset = 8.dp         // bar starts 8dp inside the margin
+    val barWidth = 5.dp
+    val barToText = 20.dp       // text starts at margin + 33dp
+    val allDayBar = 22.dp
+    val timedBar = 42.dp
+    val dayGap = 28.dp
+    const val small = 15
+    const val body = 18
+    const val title = 24
+}
 
 @Composable
 fun AgendaScreen(onClose: () -> Unit) {
@@ -151,46 +169,53 @@ fun AgendaScreen(onClose: () -> Unit) {
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
-        val screenPx = with(density) { maxHeight.toPx() }
-        val dismissPx = with(density) { 140.dp.toPx() }
-        val sheetY = remember { Animatable(screenPx) }
+        val sheetHeight = maxHeight * 0.75f
+        val sheetPx = with(density) { sheetHeight.toPx() }
+        val dismissPx = with(density) { 120.dp.toPx() }
+        val sheetY = remember { Animatable(sheetPx) }
 
-        // Slide the sheet up with a gentle spring (M3 default spatial: damping 0.9, stiffness 700).
+        // Slide up with a gentle spring (M3 default spatial: damping 0.9, stiffness 700).
         LaunchedEffect(Unit) { sheetY.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 700f)) }
 
         fun close() {
             scope.launch {
-                sheetY.animateTo(screenPx, spring(dampingRatio = 1f, stiffness = 900f))
+                sheetY.animateTo(sheetPx, spring(dampingRatio = 1f, stiffness = 900f))
                 onClose()
             }
         }
         BackHandler { close() }
 
-        // Tapping above the sheet closes it.
+        // The home screen stays visible above the sheet; tapping it closes the sheet.
         Box(
             Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .clickable(onClickLabel = "Close", role = Role.Button) { close() }
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                    onClickLabel = "Close",
+                ) { close() }
         )
 
-        val shape = RoundedCornerShape(topStart = 40.dp, topEnd = 40.dp)
+        val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         Column(
             Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(top = 8.dp)
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(sheetHeight)
                 .offset { IntOffset(0, sheetY.value.roundToInt()) }
                 .clip(shape)
                 .background(p.sheet)
                 .border(1.dp, p.rim, shape)
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                ) { /* swallow taps so they don't close the sheet */ }
         ) {
-            // Drag handle area: follows the finger, flick or drag past 140dp to close.
+            // M3 drag handle: 32×4dp, in a 48dp tall touch area. Drag past 120dp (or flick) to close.
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(36.dp)
+                    .height(48.dp)
                     .pointerInput(Unit) {
                         detectVerticalDragGestures(
                             onDragEnd = {
@@ -204,7 +229,7 @@ fun AgendaScreen(onClose: () -> Unit) {
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(p.fg2))
+                Box(Modifier.size(width = 32.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(p.fg2))
             }
 
             AgendaList(p, snap, weather, hasCalendar, onAllow = {
@@ -220,19 +245,21 @@ private fun AgendaList(p: Palette, snap: AgendaSnapshot?, wx: Weather?, hasCalen
     val today = snap?.today ?: LocalDate.now()
     LazyColumn(
         Modifier.fillMaxSize().navigationBarsPadding(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 36.dp, end = 36.dp, top = 4.dp, bottom = 32.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            start = T.margin, end = T.margin, top = 0.dp, bottom = 32.dp,
+        ),
     ) {
         item { WeatherHeader(p, wx) }
-        item { Column { Spacer(Modifier.height(24.dp)); HourlyStrip(p, wx) } }
+        item { Column { Spacer(Modifier.height(20.dp)); HourlyStrip(p, wx) } }
 
         if (!hasCalendar) {
             item { Column {
-                Spacer(Modifier.height(40.dp))
-                BasicText("Allow calendar to show your day", style = style(21, p.fg, medium = true))
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(32.dp))
+                BasicText("Allow calendar to show your day", style = style(T.body, p.fg, medium = true))
+                Spacer(Modifier.height(8.dp))
                 BasicText(
                     "Allow access",
-                    style = style(21, p.pink, medium = true),
+                    style = style(T.body, p.pink, medium = true),
                     modifier = Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { onAllow() }.padding(vertical = 12.dp),
                 )
             } }
@@ -241,11 +268,15 @@ private fun AgendaList(p: Palette, snap: AgendaSnapshot?, wx: Weather?, hasCalen
                 .filter { it == today || it == today.plusDays(1) || snap.forDay(it).isNotEmpty() }
             days.forEach { day ->
                 item(key = day.toString()) { Column {
-                    Spacer(Modifier.height(32.dp))
+                    Spacer(Modifier.height(T.dayGap))
                     DayHeader(p, day, today, wx)
                     val items = snap.forDay(day)
                     if (items.isEmpty()) {
-                        BasicText(if (day == today) "Nothing else today" else "Nothing planned", style = style(17, p.fg2), modifier = Modifier.padding(start = 41.dp, top = 4.dp))
+                        BasicText(
+                            if (day == today) "Nothing else today" else "Nothing planned",
+                            style = style(T.small, p.fg2),
+                            modifier = Modifier.padding(start = T.barInset + T.barWidth + T.barToText, top = 2.dp, bottom = 4.dp),
+                        )
                     }
                     items.forEach { EventRow(p, it, snap) { openEvent(context, it) } }
                     if (day == today) NewEventButton(p) { newEvent(context, day) }
@@ -253,8 +284,8 @@ private fun AgendaList(p: Palette, snap: AgendaSnapshot?, wx: Weather?, hasCalen
             }
         }
         item { Column {
-            Spacer(Modifier.height(32.dp))
-            BasicText("Weather data by Open-Meteo", style = style(13, p.fg2))
+            Spacer(Modifier.height(T.dayGap))
+            BasicText("Weather data by Open-Meteo", style = style(T.small, p.fg2))
         } }
     }
 }
@@ -263,19 +294,19 @@ private fun AgendaList(p: Palette, snap: AgendaSnapshot?, wx: Weather?, hasCalen
 private fun WeatherHeader(p: Palette, wx: Weather?) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (wx != null) {
-            Image(painterResource(WxCode.icon(wx.code, wx.isDay)), contentDescription = null, modifier = Modifier.size(40.dp))
+            Image(painterResource(WxCode.icon(wx.code, wx.isDay)), contentDescription = null, modifier = Modifier.size(32.dp))
             Spacer(Modifier.width(12.dp))
         }
         Column {
             BasicText(
                 if (wx == null) "Your agenda" else "${wx.temp}° · ${WxCode.label(wx.code)}",
-                style = style(28, p.title, medium = true),
+                style = style(T.title, p.title, medium = true),
             )
             val t = wx?.day(LocalDate.now())
             val tm = wx?.day(LocalDate.now().plusDays(1))
             if (t != null) {
                 val rain = if (tm != null && WxCode.isRain(tm.code)) " · rain tomorrow" else ""
-                BasicText("H ${t.max}° · L ${t.min}°$rain", style = style(17, p.fg2))
+                BasicText("H ${t.max}° · L ${t.min}°$rain", style = style(T.small, p.fg2))
             }
         }
     }
@@ -287,11 +318,11 @@ private fun HourlyStrip(p: Palette, wx: Weather?) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         hours.forEachIndexed { i, h ->
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                BasicText(if (i == 0) "Now" else "%02d".format(h.time.hour), style = style(17, p.fg2))
-                Spacer(Modifier.height(8.dp))
-                Image(painterResource(WxCode.icon(h.code, h.isDay)), contentDescription = WxCode.label(h.code), modifier = Modifier.size(32.dp))
-                Spacer(Modifier.height(8.dp))
-                BasicText("${h.temp}°", style = style(21, p.fg, medium = true))
+                BasicText(if (i == 0) "Now" else "%02d".format(h.time.hour), style = style(T.small, p.fg2))
+                Spacer(Modifier.height(6.dp))
+                Image(painterResource(WxCode.icon(h.code, h.isDay)), contentDescription = WxCode.label(h.code), modifier = Modifier.size(28.dp))
+                Spacer(Modifier.height(6.dp))
+                BasicText("${h.temp}°", style = style(T.body, p.fg, medium = true))
             }
         }
     }
@@ -300,15 +331,15 @@ private fun HourlyStrip(p: Palette, wx: Weather?) {
 @Composable
 private fun DayHeader(p: Palette, day: LocalDate, today: LocalDate, wx: Weather?) {
     Row(verticalAlignment = Alignment.Bottom) {
-        BasicText(Fmt.dayHeader(day), style = style(21, p.fg))
+        BasicText(Fmt.dayHeader(day), style = style(T.body, p.fg))
         val rel = when (day) {
             today -> "today"
             today.plusDays(1) -> "tomorrow"
             else -> ""
         }
         if (rel.isNotEmpty()) {
-            Spacer(Modifier.width(10.dp))
-            BasicText(rel, style = style(17, p.fg2), modifier = Modifier.padding(bottom = 2.dp))
+            Spacer(Modifier.width(8.dp))
+            BasicText(rel, style = style(T.small, p.fg2), modifier = Modifier.padding(bottom = 1.dp))
         }
     }
     val d = wx?.day(day)
@@ -319,42 +350,41 @@ private fun DayHeader(p: Palette, day: LocalDate, today: LocalDate, wx: Weather?
             val rain = if (d.rainChance > 0) " · ${d.rainChance}%" else ""
             "${d.max}° / ${d.min}°$rain · ${WxCode.label(d.code).lowercase()}"
         }
-        Row(Modifier.padding(top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Image(painterResource(WxCode.icon(d.code, true)), contentDescription = null, modifier = Modifier.size(24.dp))
-            Spacer(Modifier.width(12.dp))
-            BasicText(line, style = style(17, p.fg2))
+        Row(Modifier.padding(top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Image(painterResource(WxCode.icon(d.code, true)), contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            BasicText(line, style = style(T.small, p.fg2))
         }
     } else {
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
     }
 }
 
 @Composable
 private fun EventRow(p: Palette, e: AgendaEvent, snap: AgendaSnapshot, onClick: () -> Unit) {
-    // Niagara spacing: bar 6dp at 47dp, text at 77dp; all-day rows 41dp, timed blocks 66dp.
     Row(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick, role = Role.Button, onClickLabel = "Open ${e.title}")
-            .padding(top = 6.dp, bottom = if (e.allDay) 6.dp else 14.dp),
+            .padding(top = 4.dp, bottom = if (e.allDay) 4.dp else 10.dp),
     ) {
-        Spacer(Modifier.width(11.dp))
+        Spacer(Modifier.width(T.barInset))
         Box(
             Modifier
-                .width(6.dp)
-                .height(if (e.allDay) 28.dp else 46.dp)
+                .width(T.barWidth)
+                .height(if (e.allDay) T.allDayBar else T.timedBar)
                 .clip(RoundedCornerShape(3.dp))
                 .background(Color(e.color))
         )
-        Spacer(Modifier.width(24.dp))
+        Spacer(Modifier.width(T.barToText))
         Column(Modifier.weight(1f)) {
-            BasicText(e.title, style = style(21, p.fg, medium = true), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            BasicText(e.title, style = style(T.body, p.fg, medium = true), maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (!e.allDay) {
                 val rel = Fmt.relative(e, snap.now)
                 BasicText(
                     Fmt.range(e) + if (rel.isEmpty()) "" else " · $rel",
-                    style = style(17, p.fg2),
-                    modifier = Modifier.padding(top = 2.dp),
+                    style = style(T.small, p.fg2),
+                    modifier = Modifier.padding(top = 1.dp),
                 )
             }
         }
@@ -367,12 +397,12 @@ private fun NewEventButton(p: Palette, onClick: () -> Unit) {
         Modifier
             .heightIn(min = 48.dp)
             .clickable(onClick = onClick, role = Role.Button)
-            .padding(start = 4.dp, top = 8.dp, bottom = 8.dp, end = 12.dp),
+            .padding(start = T.barInset - 2.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BasicText("+", style = style(28, p.pink))
-        Spacer(Modifier.width(24.dp))
-        BasicText("New event", style = style(21, p.pink, medium = true))
+        BasicText("+", style = style(T.title, p.pink))
+        Spacer(Modifier.width(T.barToText - 4.dp))
+        BasicText("New event", style = style(T.body, p.pink, medium = true))
     }
 }
 
