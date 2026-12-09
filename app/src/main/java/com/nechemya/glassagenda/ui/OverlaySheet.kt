@@ -101,7 +101,7 @@ object OverlaySheet {
         val wm = context.getSystemService(WindowManager::class.java) ?: return
         if (!wm.isCrossWindowBlurEnabled) return
         val px = (28 * context.resources.displayMetrics.density * progress).toInt()
-        if (kotlin.math.abs(px - lastBlur) < 2 && px != 0) return
+        if (kotlin.math.abs(px - lastBlur) < 6 && px != 0) return
         lastBlur = px
         lp.blurBehindRadius = px
         runCatching { wm.updateViewLayout(v, lp) }

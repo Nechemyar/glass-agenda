@@ -89,7 +89,7 @@ class AgendaActivity : ComponentActivity() {
     private fun setBlur(progress: Float) {
         if (!windowManager.isCrossWindowBlurEnabled) return
         val px = (28 * resources.displayMetrics.density * progress).toInt()
-        if (kotlin.math.abs(px - lastBlur) < 2 && px != 0) return
+        if (kotlin.math.abs(px - lastBlur) < 6 && px != 0) return
         lastBlur = px
         val lp = window.attributes
         lp.flags = lp.flags or android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND

@@ -160,13 +160,11 @@ fun GlassSheet(
         val density = LocalDensity.current
         val sheetHeight = maxHeight * 0.75f
         val hPx = with(density) { sheetHeight.toPx() }
+        // Anchors are set once the real height is known. The overlay's first layout pass can report
+        // zero height; building anchors from that left the sheet unable to animate, drag or close.
         val state = remember {
             AnchoredDraggableState(
                 initialValue = SheetPos.Closed,
-                anchors = DraggableAnchors {
-                    SheetPos.Open at 0f
-                    SheetPos.Closed at hPx
-                },
                 positionalThreshold = { with(density) { 56.dp.toPx() } },
                 velocityThreshold = { with(density) { 125.dp.toPx() } },
                 // Apple spring(duration: 0.5, bounce: 0.15): stiffness ≈ (2π/0.5)² ≈ 158, damping ≈ 1 − bounce.
@@ -175,11 +173,23 @@ fun GlassSheet(
             )
         }
         var opened by remember { mutableStateOf(false) }
+        var started by remember { mutableStateOf(false) }
 
-        // Let the first frame draw (sheet off-screen) before animating, so the start isn't dropped.
-        LaunchedEffect(Unit) {
-            withFrameNanos { }
-            state.animateTo(SheetPos.Open)
+        LaunchedEffect(hPx) {
+            if (hPx <= 0f) return@LaunchedEffect
+            state.updateAnchors(
+                DraggableAnchors {
+                    SheetPos.Open at 0f
+                    SheetPos.Closed at hPx
+                },
+                if (started) state.targetValue else SheetPos.Closed,
+            )
+            if (!started) {
+                started = true
+                // Let one frame draw with the sheet off-screen before animating, so the start isn't dropped.
+                withFrameNanos { }
+                state.animateTo(SheetPos.Open)
+            }
         }
         LaunchedEffect(state) {
             snapshotFlow { state.settledValue }.collect {
@@ -187,13 +197,19 @@ fun GlassSheet(
                 if (it == SheetPos.Closed && opened) onClosed()
             }
         }
+        fun close() {
+            scope.launch {
+                if (hPx <= 0f || !started) onClosed() else state.animateTo(SheetPos.Closed)
+            }
+        }
+
         // Report 0..1 open progress every frame, so the host can drive the background blur with it.
         LaunchedEffect(state) {
             snapshotFlow { if (state.offset.isNaN()) 0f else (1f - state.offset / hPx).coerceIn(0f, 1f) }
                 .collect { onProgress(it) }
         }
         LaunchedEffect(closeSignal) {
-            if (closeSignal > 0) state.animateTo(SheetPos.Closed)
+            if (closeSignal > 0) close()
         }
 
         // Hand the list's leftover drag and fling to the sheet, the way Material's sheet does.
@@ -231,7 +247,7 @@ fun GlassSheet(
                     drawRect(Color.Black, alpha = 0.28f * progress)
                 }
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close") {
-                    scope.launch { state.animateTo(SheetPos.Closed) }
+                    close()
                 }
         )
 
