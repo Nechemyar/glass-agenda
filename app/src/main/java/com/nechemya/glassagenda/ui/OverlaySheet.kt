@@ -12,6 +12,8 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.compose.runtime.mutableIntStateOf
+import kotlinx.coroutines.launch
+import androidx.glance.appwidget.updateAll
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleRegistry
@@ -57,10 +59,11 @@ object OverlaySheet {
                         onAllowCalendar = { openApp(app) },
                         overlayGranted = true,
                         onRequestOverlay = {
-                            app.startActivity(
-                                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${app.packageName}"))
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
+                            com.nechemya.glassagenda.data.Prefs.setOverlayWanted(app, false)
+                            kotlinx.coroutines.MainScope().launch {
+                                com.nechemya.glassagenda.widget.AgendaWidget().updateAll(app)
+                            }
+                            hide(app)
                         },
                     )
                 }

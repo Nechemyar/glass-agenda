@@ -23,6 +23,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.nechemya.glassagenda.data.CalendarRepo
+import kotlinx.coroutines.launch
 import com.nechemya.glassagenda.widget.AgendaWidget
 
 /**
@@ -38,7 +39,7 @@ class AgendaActivity : ComponentActivity() {
             val context = LocalContext.current
             var reload by remember { mutableIntStateOf(0) }
             var closeSignal by remember { mutableIntStateOf(0) }
-            var overlayGranted by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+            var overlayGranted by remember { mutableStateOf(com.nechemya.glassagenda.data.Prefs.overlayOn(context)) }
 
             val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
                 reload++
@@ -52,7 +53,7 @@ class AgendaActivity : ComponentActivity() {
             val lifecycleOwner = LocalLifecycleOwner.current
             LaunchedEffect(lifecycleOwner) {
                 lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                    val now = Settings.canDrawOverlays(context)
+                    val now = com.nechemya.glassagenda.data.Prefs.overlayOn(context)
                     if (now != overlayGranted) {
                         overlayGranted = now
                         AgendaWidget().updateAll(context)
@@ -74,9 +75,17 @@ class AgendaActivity : ComponentActivity() {
                     },
                     overlayGranted = overlayGranted,
                     onRequestOverlay = {
-                        startActivity(
-                            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
-                        )
+                        val P = com.nechemya.glassagenda.data.Prefs
+                        if (P.overlayOn(context)) {
+                            P.setOverlayWanted(context, false)
+                        } else {
+                            P.setOverlayWanted(context, true)
+                            if (!Settings.canDrawOverlays(context)) startActivity(
+                                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+                            )
+                        }
+                        overlayGranted = P.overlayOn(context)
+                        kotlinx.coroutines.MainScope().launch { AgendaWidget().updateAll(context) }
                     },
                 )
             }

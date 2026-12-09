@@ -389,9 +389,9 @@ fun AgendaContent(
                     Spacer(Modifier.height(T.dayGap))
                     BasicText("Display", style = style(T.body, p.fg, medium = true))
                     Spacer(Modifier.height(4.dp))
-                    SwitchRow(p, "Show over home screen", null, checked = overlayGranted) { onRequestOverlay() }
+                    SwitchRow(p, "Draw over home screen (experimental)", null, checked = overlayGranted) { onRequestOverlay() }
                     BasicText(
-                        "Opens this sheet straight over your home screen instead of as an app.",
+                        "Off is best: swipe home and recents work normally. On draws the sheet as an overlay, but the home bar swipe goes to your launcher.",
                         style = style(T.small, p.fg2),
                     )
                     UpdatesSection(p)

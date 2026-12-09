@@ -14,7 +14,7 @@ import kotlinx.coroutines.withContext
 class OpenSheetAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         withContext(Dispatchers.Main) {
-            if (OverlaySheet.canShow(context)) {
+            if (com.nechemya.glassagenda.data.Prefs.overlayOn(context)) {
                 OverlaySheet.show(context)
             } else {
                 context.startActivity(Intent(context, AgendaActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
