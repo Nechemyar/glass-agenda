@@ -29,6 +29,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -137,6 +142,7 @@ private object T {
     const val title = 24
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AgendaScreen(onClose: () -> Unit) {
     val context = LocalContext.current
@@ -167,71 +173,21 @@ fun AgendaScreen(onClose: () -> Unit) {
         AgendaWidget().updateAll(context)
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val density = LocalDensity.current
-        val sheetHeight = maxHeight * 0.75f
-        val sheetPx = with(density) { sheetHeight.toPx() }
-        val dismissPx = with(density) { 120.dp.toPx() }
-        val sheetY = remember { Animatable(sheetPx) }
-
-        // Slide up with a gentle spring (M3 default spatial: damping 0.9, stiffness 700).
-        LaunchedEffect(Unit) { sheetY.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 700f)) }
-
-        fun close() {
-            scope.launch {
-                sheetY.animateTo(sheetPx, spring(dampingRatio = 1f, stiffness = 900f))
-                onClose()
-            }
-        }
-        BackHandler { close() }
-
-        // The home screen stays visible above the sheet; tapping it closes the sheet.
-        Box(
-            Modifier
-                .fillMaxSize()
-                .clickable(
-                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                    indication = null,
-                    onClickLabel = "Close",
-                ) { close() }
-        )
-
-        val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-        Column(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(sheetHeight)
-                .offset { IntOffset(0, sheetY.value.roundToInt()) }
-                .clip(shape)
-                .background(p.sheet)
-                .border(1.dp, p.rim, shape)
-                .clickable(
-                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                    indication = null,
-                ) { /* swallow taps so they don't close the sheet */ }
-        ) {
-            // M3 drag handle: 32×4dp, in a 48dp tall touch area. Drag past 120dp (or flick) to close.
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .pointerInput(Unit) {
-                        detectVerticalDragGestures(
-                            onDragEnd = {
-                                if (sheetY.value > dismissPx) close()
-                                else scope.launch { sheetY.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 700f)) }
-                            },
-                        ) { change, dy ->
-                            change.consume()
-                            scope.launch { sheetY.snapTo((sheetY.value + dy).coerceAtLeast(0f)) }
-                        }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(Modifier.size(width = 32.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(p.fg2))
-            }
-
+    // Material 3 modal bottom sheet: drag down from anywhere (the list hands over its overscroll),
+    // with M3's own tension, dismiss thresholds and back handling. Opens fully, 3/4 of the screen tall.
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = p.sheet,
+        contentColor = p.fg,
+        tonalElevation = 0.dp,
+        scrimColor = Color.Transparent, // the window's blur + light dim already sits behind
+        dragHandle = { BottomSheetDefaults.DragHandle(color = p.fg2) },
+        modifier = Modifier.border(1.dp, p.rim, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)),
+    ) {
+        Box(Modifier.fillMaxWidth().fillMaxHeight(0.75f)) {
             AgendaList(p, snap, weather, hasCalendar, onAllow = {
                 permissions.launch(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.ACCESS_COARSE_LOCATION))
             })
@@ -244,7 +200,7 @@ private fun AgendaList(p: Palette, snap: AgendaSnapshot?, wx: Weather?, hasCalen
     val context = LocalContext.current
     val today = snap?.today ?: LocalDate.now()
     LazyColumn(
-        Modifier.fillMaxSize().navigationBarsPadding(),
+        Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
             start = T.margin, end = T.margin, top = 0.dp, bottom = 32.dp,
         ),
