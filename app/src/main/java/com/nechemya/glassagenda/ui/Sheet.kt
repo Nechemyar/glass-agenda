@@ -23,6 +23,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -112,7 +117,8 @@ class Palette(dark: Boolean) {
     val sheet = if (dark) Color(0xB8260716) else Color(0xC7FFF5FA)
     val rim = if (dark) Color(0x29FFFFFF) else Color(0xE6FFFFFF)
     val fg = if (dark) Color.White else Color(0xFF1C1016)
-    val fg2 = if (dark) Color(0xB8FFFFFF) else Color(0xAD1C1016)
+    val fg2 = if (dark) Color(0xFFA6A6AB) else Color(0xFF6B6B70)
+    val fgHead = if (dark) Color(0xFFDDDDE0) else Color(0xFF3A3A3F)
     val title = if (dark) Color(0xFFF7CFE0) else Color(0xFF8E2A5C)
     val pink = if (dark) Color(0xFFFF9AC8) else Color(0xFFB0306E)
     val box = if (dark) Color(0x14FFFFFF) else Color(0x0F1C1016)
@@ -120,15 +126,18 @@ class Palette(dark: Boolean) {
 }
 
 private object T {
+    // Measured from Niagara on the same phone: bar 6dp, 10dp in from the margin, 24dp bar→text,
+    // ~41dp pitch for one-line rows, ~32dp between days. Type 20 / 18 / 16 (ratio ≈1.12).
     val margin = 32.dp
-    val barInset = 8.dp
-    val barWidth = 5.dp
-    val barToText = 20.dp
-    val allDayBar = 22.dp
-    val timedBar = 42.dp
-    val dayGap = 28.dp
-    const val small = 15
-    const val body = 18
+    val barInset = 10.dp
+    val barWidth = 6.dp
+    val barToText = 24.dp
+    val textStart = 40.dp // barInset + barWidth + barToText
+    val rowPad = 8.dp
+    val dayGap = 32.dp
+    const val small = 16
+    const val head = 18
+    const val body = 20
     const val title = 24
 }
 
@@ -398,7 +407,7 @@ fun AgendaContent(
                                     BasicText(
                                         if (day == today) "Nothing else today" else "Nothing planned",
                                         style = style(T.small, p.fg2),
-                                        modifier = Modifier.padding(start = T.barInset + T.barWidth + T.barToText, top = 2.dp, bottom = 4.dp),
+                                        modifier = Modifier.padding(start = T.textStart, top = T.rowPad, bottom = T.rowPad),
                                     )
                                 }
                                 items.forEach { EventRow(p, it, s) { openEvent(context, it) } }
@@ -459,50 +468,67 @@ private fun WeatherHeader(p: Palette, wx: Weather?) {
     }
 }
 
-/** Niagara-style weather box: rounded, horizontally scrollable, with sunrise/sunset slotted in. */
+/** Niagara-style weather box: rounded, horizontally scrollable, sunrise/sunset slotted in, chevron for more. */
 @Composable
 private fun WeatherBox(p: Palette, wx: Weather?) {
     val items = wx?.timeline(24) ?: return
-    LazyRow(
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    Box(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(22.dp))
             .background(p.box),
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 14.dp),
     ) {
-        items(items.size) { i ->
-            val it = items[i]
-            Column(Modifier.width(64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                when (it) {
-                    is WxItem.Hour -> {
-                        BasicText(if (it.now) "Now" else "%02d".format(it.h.time.hour), style = style(T.small, p.fg2))
-                        Spacer(Modifier.height(8.dp))
-                        Image(painterResource(WxCode.icon(it.h.code, it.h.isDay)), contentDescription = WxCode.label(it.h.code), modifier = Modifier.size(28.dp))
-                        Spacer(Modifier.height(8.dp))
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            BasicText("${it.h.temp}°", style = style(T.small, p.fg, medium = true))
-                            if (it.h.rainChance >= 10) {
-                                Spacer(Modifier.width(3.dp))
-                                BasicText("${it.h.rainChance}%", style = style(12, p.rain))
-                            }
+        LazyRow(
+            state = list,
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(start = 6.dp, end = 40.dp, top = 18.dp, bottom = 18.dp),
+        ) {
+            items(items.size) { i ->
+                val it = items[i]
+                Column(Modifier.width(84.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    when (it) {
+                        is WxItem.Hour -> {
+                            BasicText(if (it.now) "now" else "%02d".format(it.h.time.hour), style = style(T.small, p.fg2))
+                            Spacer(Modifier.height(12.dp))
+                            Image(painterResource(WxCode.icon(it.h.code, it.h.isDay)), contentDescription = WxCode.label(it.h.code), modifier = Modifier.size(26.dp))
+                            Spacer(Modifier.height(12.dp))
+                            val rain = if (it.h.rainChance >= 10) " ${it.h.rainChance}%" else ""
+                            BasicText("${it.h.temp}°$rain", style = style(T.small, p.fg2))
+                        }
+                        is WxItem.Sun -> {
+                            BasicText(Fmt.hhmm(it.time), style = style(T.small, p.fg2))
+                            Spacer(Modifier.height(12.dp))
+                            Image(
+                                painterResource(if (it.rise) R.drawable.ic_wx_sunrise else R.drawable.ic_wx_sunset),
+                                contentDescription = if (it.rise) "Sunrise" else "Sunset",
+                                modifier = Modifier.size(26.dp),
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            BasicText(if (it.rise) "sunrise" else "sunset", style = style(T.small, p.fg2))
                         }
                     }
-                    is WxItem.Sun -> {
-                        BasicText(Fmt.hhmm(it.time), style = style(T.small, p.fg2))
-                        Spacer(Modifier.height(8.dp))
-                        Image(
-                            painterResource(if (it.rise) R.drawable.ic_wx_sunrise else R.drawable.ic_wx_sunset),
-                            contentDescription = if (it.rise) "Sunrise" else "Sunset",
-                            modifier = Modifier.size(28.dp),
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Image(
-                            painterResource(if (it.rise) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
                 }
+            }
+        }
+        val more by remember { derivedStateOf { list.canScrollForward } }
+        if (more) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .size(48.dp)
+                    .clickable(role = Role.Button, onClickLabel = "More hours") {
+                        scope.launch { list.animateScrollBy(list.layoutInfo.viewportSize.width * 0.75f) }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painterResource(R.drawable.ic_chevron_right),
+                    contentDescription = null,
+                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(p.fg),
+                    modifier = Modifier.size(22.dp),
+                )
             }
         }
     }
@@ -511,11 +537,11 @@ private fun WeatherBox(p: Palette, wx: Weather?) {
 @Composable
 private fun DayHeader(p: Palette, day: LocalDate, today: LocalDate, wx: Weather?) {
     Row(verticalAlignment = Alignment.Bottom) {
-        BasicText(Fmt.dayHeader(day), style = style(T.body, p.fg))
+        BasicText(Fmt.dayHeader(day), style = style(T.head, p.fgHead))
         val rel = when (day) {
             today -> "today"
             today.plusDays(1) -> "tomorrow"
-            else -> ""
+            else -> "in ${java.time.temporal.ChronoUnit.DAYS.between(today, day)}d"
         }
         if (rel.isNotEmpty()) {
             Spacer(Modifier.width(8.dp))
@@ -530,13 +556,15 @@ private fun DayHeader(p: Palette, day: LocalDate, today: LocalDate, wx: Weather?
             val rain = if (d.rainChance > 0) " · ${d.rainChance}%" else ""
             "${d.max}° / ${d.min}°$rain · ${WxCode.label(d.code).lowercase()}"
         }
-        Row(Modifier.padding(top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Image(painterResource(WxCode.icon(d.code, true)), contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(10.dp))
+        Row(Modifier.padding(top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Icon centred on the event bars (bar centre = barInset + barWidth/2 = 13dp)
+            Spacer(Modifier.width(T.barInset + T.barWidth / 2 - 11.dp))
+            Image(painterResource(WxCode.icon(d.code, true)), contentDescription = null, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(T.textStart - (T.barInset + T.barWidth / 2 + 11.dp)))
             BasicText(line, style = style(T.small, p.fg2))
         }
     } else {
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
     }
 }
 
@@ -550,13 +578,15 @@ private fun EventRow(p: Palette, e: AgendaEvent, snap: AgendaSnapshot, onClick: 
             .fillMaxWidth()
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clickable(interactionSource = press, indication = null, onClick = onClick, role = Role.Button, onClickLabel = "Open ${e.title}")
-            .padding(top = 4.dp, bottom = if (e.allDay) 4.dp else 10.dp),
+            .padding(vertical = T.rowPad)
+            .height(IntrinsicSize.Min),
     ) {
         Spacer(Modifier.width(T.barInset))
         Box(
             Modifier
                 .width(T.barWidth)
-                .height(if (e.allDay) T.allDayBar else T.timedBar)
+                .fillMaxHeight()
+                .padding(vertical = 2.dp)
                 .clip(RoundedCornerShape(3.dp))
                 .background(Color(e.color))
         )
@@ -568,7 +598,7 @@ private fun EventRow(p: Palette, e: AgendaEvent, snap: AgendaSnapshot, onClick: 
                 BasicText(
                     Fmt.range(e) + if (rel.isEmpty()) "" else " · $rel",
                     style = style(T.small, p.fg2),
-                    modifier = Modifier.padding(top = 1.dp),
+                    modifier = Modifier.padding(top = 2.dp),
                 )
             }
         }
@@ -581,11 +611,12 @@ private fun NewEventButton(p: Palette, onClick: () -> Unit) {
         Modifier
             .heightIn(min = 48.dp)
             .clickable(onClick = onClick, role = Role.Button)
-            .padding(start = T.barInset - 2.dp, end = 12.dp),
+            .padding(end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BasicText("+", style = style(T.title, p.pink))
-        Spacer(Modifier.width(T.barToText - 4.dp))
+        Box(Modifier.width(T.textStart), contentAlignment = Alignment.CenterStart) {
+            BasicText("+", style = style(T.title, p.pink), modifier = Modifier.padding(start = T.barInset - 2.dp))
+        }
         BasicText("New event", style = style(T.body, p.pink, medium = true))
     }
 }
