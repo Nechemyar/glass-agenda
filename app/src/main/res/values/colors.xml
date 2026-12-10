@@ -2,11 +2,11 @@
     <color name="wx_cloud">#1C1016</color>
     <color name="wx_cloud_fill">#FFFFFF</color>
     <!-- Golden weather icons: clouds follow the text colour, the rest carry meaning -->
-    <color name="wx_c1">#4A4A52</color>
-    <color name="wx_c2">#A3A3AD</color>
-    <color name="wx_sun">#F7A900</color>
-    <color name="wx_moon">#E2AE2E</color>
-    <color name="wx_rain">#2F86F0</color>
-    <color name="wx_bolt">#F29100</color>
-    <color name="wx_snow">#6FA8E0</color>
+    <color name="wx_c1">#8A8F9C</color>
+    <color name="wx_c2">#B8BCC8</color>
+    <color name="wx_sun">#F5B300</color>
+    <color name="wx_moon">#F5B300</color>
+    <color name="wx_rain">#7D8494</color>
+    <color name="wx_bolt">#F5B300</color>
+    <color name="wx_snow">#7D8494</color>
 </resources>
