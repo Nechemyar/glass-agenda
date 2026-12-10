@@ -14,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,6 +42,12 @@ class AgendaActivity : ComponentActivity() {
         }
         enableEdgeToEdge()
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        // Turn blur-behind on once, at radius 0, before the first frame. Adding the flag mid-animation
+        // made the blur pop; from here on only the radius changes.
+        window.attributes = window.attributes.apply {
+            flags = flags or android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+            blurBehindRadius = 0
+        }
         setContent {
             val context = LocalContext.current
             var reload by remember { mutableIntStateOf(0) }
@@ -68,10 +75,21 @@ class AgendaActivity : ComponentActivity() {
             }
             BackHandler { closeSignal++ }
 
+            // Blur fades in on its own short curve (it doesn't ride the bouncy spring, which made it
+            // overshoot and flicker), and drops with the sheet when it's dragged or closed.
+            var sheetProgress by remember { mutableFloatStateOf(0f) }
+            val fade = remember { androidx.compose.animation.core.Animatable(0f) }
+            LaunchedEffect(Unit) {
+                fade.animateTo(1f, androidx.compose.animation.core.tween(360, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            }
+            LaunchedEffect(Unit) {
+                androidx.compose.runtime.snapshotFlow { minOf(fade.value, sheetProgress) }.collect { setBlur(it) }
+            }
+
             GlassSheet(
                 closeSignal = closeSignal,
                 onClosed = { finish() },
-                onProgress = { setBlur(it) },
+                onProgress = { sheetProgress = it },
             ) { p ->
                 AgendaContent(
                     p = p,
@@ -103,13 +121,12 @@ class AgendaActivity : ComponentActivity() {
     /** Same progressive blur as the overlay, for the in-app fallback. */
     private fun setBlur(progress: Float) {
         if (!windowManager.isCrossWindowBlurEnabled) return
-        val px = (28 * resources.displayMetrics.density * progress).toInt()
-        if (kotlin.math.abs(px - lastBlur) < 6 && px != 0) return
+        // Ease the radius so the first, most visible steps are gentle.
+        val t = progress.coerceIn(0f, 1f)
+        val px = (28 * resources.displayMetrics.density * t * t).toInt()
+        if (px == lastBlur) return
         lastBlur = px
-        val lp = window.attributes
-        lp.flags = lp.flags or android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-        lp.blurBehindRadius = px
-        window.attributes = lp
+        window.attributes = window.attributes.apply { blurBehindRadius = px }
     }
 
     override fun finish() {
