@@ -22,7 +22,8 @@ object GlassRenderer {
 
     fun render(w: Int, h: Int, density: Float, wallpaper: Bitmap?, bounds: Rect?, screenW: Int, screenH: Int, fit: GlassStore.Fit? = null): Bitmap {
         val radius = 26f * density
-        val band = 26f * density
+        // Clear glass (Round 11 B): no frost, no lens; a thin, strong band bends the wallpaper only at the rim.
+        val band = 13.5f * density
         val m = (band * 1.6f).toInt()
         val out = IntArray(w * h)
 
@@ -105,9 +106,9 @@ object GlassRenderer {
                     val rr = channel(sharp, sw, sh, bx + nx * disp * 1.24f, by + ny * disp * 1.24f, 16)
                     val gg = channel(sharp, sw, sh, bx + nx * disp, by + ny * disp, 8)
                     val bb = channel(sharp, sw, sh, bx + nx * disp * 0.8f, by + ny * disp * 0.8f, 0)
-                    val lxp = cx + (px - cx) * 0.95f + m; val lyp = cy + (py - cy) * 0.95f + m
-                    var ir = channel(soft, sw, sh, lxp, lyp, 16); var ig = channel(soft, sw, sh, lxp, lyp, 8); var ib = channel(soft, sw, sh, lxp, lyp, 0)
-                    var gm = (ir + ig + ib) / 3f; ir = gm + (ir - gm) * 1.25f; ig = gm + (ig - gm) * 1.25f; ib = gm + (ib - gm) * 1.25f
+                    val lxp = px + m; val lyp = py + m
+                    var ir = channel(sharp, sw, sh, lxp, lyp, 16); var ig = channel(sharp, sw, sh, lxp, lyp, 8); var ib = channel(sharp, sw, sh, lxp, lyp, 0)
+                    var gm = (ir + ig + ib) / 3f; ir = gm + (ir - gm) * 1.2f; ig = gm + (ig - gm) * 1.2f; ib = gm + (ib - gm) * 1.2f
                     gm = (rr + gg + bb) / 3f
                     val fr = gm + (rr - gm) * 1.25f; val fg = gm + (gg - gm) * 1.25f; val fb = gm + (bb - gm) * 1.25f
                     val k = (t * 1.4f).coerceIn(0f, 1f)
