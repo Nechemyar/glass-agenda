@@ -23,7 +23,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** What the long widget says right now (Round 9, option 1). */
-data class TrackState(val label: String, val value: String, val unit: String, val title: String, val pct: Float?, val color: Int) {
+data class TrackState(val label: String, val value: String, val unit: String, val title: String, val pct: Float?, val color: Int, val sub: String = "") {
     companion object {
         fun from(snap: AgendaSnapshot, now: Long = System.currentTimeMillis()): TrackState {
             val timed = snap.upcomingTimed
@@ -31,14 +31,14 @@ data class TrackState(val label: String, val value: String, val unit: String, va
                 val mins = ceil((e.end - now) / 60000.0).toInt().coerceAtLeast(1)
                 val (v, u) = fmt(mins)
                 val pct = ((now - e.begin).toFloat() / max(1L, e.end - e.begin)).coerceIn(0.02f, 1f)
-                return TrackState("ENDS IN", v, u, e.title, pct, e.color)
+                return TrackState("ENDS IN", v, u, e.title, pct, e.color, "until ${com.nechemya.glassagenda.data.Fmt.time(e.end)}")
             }
             timed.firstOrNull { it.begin > now && it.begin - now < 24 * 3600_000L }?.let { e ->
                 val mins = ceil((e.begin - now) / 60000.0).toInt().coerceAtLeast(1)
                 val (v, u) = fmt(mins)
                 // Fills over the hour before it starts: nearly full = get moving.
                 val pct = (1f - mins / 60f).coerceIn(0.02f, 1f)
-                return TrackState("STARTS IN", v, u, e.title, pct, e.color)
+                return TrackState("STARTS IN", v, u, e.title, pct, e.color, "at ${com.nechemya.glassagenda.data.Fmt.time(e.begin)}")
             }
             return TrackState("TODAY", "Free", "", "Nothing else today", null, Color.WHITE)
         }
@@ -90,49 +90,59 @@ object TrackWidget {
             setShadowLayer(dp(2f), 0f, dp(1f), shadow)
         }
 
+        // Round 10, option 3: countdown on the left, event + when on the right, bar under both.
+        val padX = dp(18f); val padTop = dp(18f)
         // Label
-        val label = paint(dp(12f), 700, 0.8f).apply { letterSpacing = 0.12f }
-        cv.drawText(s.label, pad, pad + dp(12f), label)
+        val label = paint(dp(12f), 700, 0.75f).apply { letterSpacing = 0.12f }
+        cv.drawText(s.label, padX, padTop + dp(12f), label)
 
         // Weather chip (top right): icon + temperature
         if (wx != null) {
             val temp = paint(dp(16f), 600)
             val t = "${wx.temp}°"
             val tw = temp.measureText(t)
-            cv.drawText(t, w - pad - tw, pad + dp(15f), temp)
+            cv.drawText(t, w - padX - tw, padTop + dp(13f), temp)
             val night = c.createConfigurationContext(Configuration(c.resources.configuration).apply {
                 uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES
             })
             night.getDrawable(WxCode.icon(wx.code, wx.isDay))?.let { d ->
                 val sz = dp(20f).toInt()
-                val l = (w - pad - tw - dp(5f) - sz).toInt(); val tp = (pad).toInt()
+                val l = (w - padX - tw - dp(5f) - sz).toInt(); val tp = (padTop - dp(3f)).toInt()
                 d.setBounds(l, tp, l + sz, tp + sz); d.draw(cv)
             }
         }
 
-        // Big number + unit
-        val numTop = pad + dp(18f)
-        val num = paint(dp(64f), 800).apply { letterSpacing = -0.03f }
-        val base = numTop + dp(52f) * 0.86f
-        cv.drawText(s.value, pad, base, num)
+        // Big number + unit (label → 6dp → number)
+        val num = paint(dp(60f), 800).apply { letterSpacing = -0.03f }
+        val base = padTop + dp(16f) + dp(6f) + dp(48f) * 0.86f
+        cv.drawText(s.value, padX, base, num)
+        var leftEnd = padX + num.measureText(s.value)
         if (s.unit.isNotEmpty()) {
             val unit = paint(dp(22f), 700, 0.92f)
-            cv.drawText(s.unit, pad + num.measureText(s.value) + dp(6f), base, unit)
+            cv.drawText(s.unit, leftEnd + dp(6f), base, unit)
+            leftEnd += dp(6f) + unit.measureText(s.unit)
+        }
+
+        // Right column: event name and when, right-aligned, sitting on the number's baseline
+        val pad = padX
+        val rightX = w - padX
+        val maxW = max(dp(60f), rightX - leftEnd - dp(20f))
+        val subP = paint(dp(14f), 500, 0.7f).apply { textAlign = Paint.Align.RIGHT }
+        val title = paint(dp(17f), 700).apply { textAlign = Paint.Align.RIGHT }
+        val tTxt = TextUtils.ellipsize(s.title, title, maxW, TextUtils.TruncateAt.END).toString()
+        if (s.sub.isNotEmpty()) {
+            cv.drawText(s.sub, rightX, base, subP)
+            cv.drawText(tTxt, rightX, base - dp(20f), title)
+        } else {
+            cv.drawText(tTxt, rightX, base, title)
         }
 
         // Bar (rounded rectangle, nearly white with a soft tint of the calendar colour, light at the tip)
         val barH = dp(8f)
-        val barB = h - pad
+        val barB = h - padTop
         val barT = barB - barH
-        val barL = pad; val barR = w - pad
+        val barL = padX; val barR = w - padX
         val rr = dp(3f)
-
-        // Event title, above the bar
-        val title = paint(dp(17f), 700)
-        val avail = w - 2 * pad
-        val tTxt = TextUtils.ellipsize(s.title, title, avail, TextUtils.TruncateAt.END).toString()
-        val titleBase = if (s.pct != null) barT - dp(12f) - title.descent() else h - pad - title.descent()
-        cv.drawText(tTxt, pad, titleBase, title)
 
         val pct = s.pct ?: return
         val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; alpha = (0.16f * 255).toInt() }
