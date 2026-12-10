@@ -192,6 +192,7 @@ fun GlassSheet(
         }
         var shown by remember { mutableStateOf(false) }   // sheet has been on screen
         var started by remember { mutableStateOf(false) }
+        var opening by remember { mutableStateOf(true) } // the open spring is still running
         var finished by remember { mutableStateOf(false) }
         val finish = {
             if (!finished) { finished = true; onClosed() }
@@ -210,7 +211,7 @@ fun GlassSheet(
                 started = true
                 // Let one frame draw with the sheet off-screen before animating, so the start isn't dropped.
                 withFrameNanos { }
-                state.animateTo(SheetPos.Open)
+                try { state.animateTo(SheetPos.Open) } finally { opening = false }
             }
         }
         // Closed means: it was on screen, and it has come to rest at the bottom. This no longer waits for
@@ -246,13 +247,15 @@ fun GlassSheet(
             object : NestedScrollConnection {
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                     val dy = available.y
+                    if (opening) return Offset.Zero
                     return if (dy < 0 && source == NestedScrollSource.Drag) Offset(0f, state.dispatchRawDelta(dy)) else Offset.Zero
                 }
 
                 override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
-                    if (source == NestedScrollSource.Drag) Offset(0f, state.dispatchRawDelta(available.y)) else Offset.Zero
+                    if (!opening && source == NestedScrollSource.Drag) Offset(0f, state.dispatchRawDelta(available.y)) else Offset.Zero
 
                 override suspend fun onPreFling(available: Velocity): Velocity {
+                    if (opening) return Velocity.Zero
                     val off = state.offset
                     return if (available.y < 0 && !off.isNaN() && off > 0f) {
                         state.settle(available.y); available
@@ -260,6 +263,7 @@ fun GlassSheet(
                 }
 
                 override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                    if (opening) return Velocity.Zero
                     state.settle(available.y)
                     return available
                 }
@@ -293,7 +297,7 @@ fun GlassSheet(
                 .height(sheetHeight)
                 .offset { IntOffset(0, (if (state.offset.isNaN()) closedPx else state.offset).roundToInt()) }
                 .nestedScroll(connection)
-                .anchoredDraggable(state, Orientation.Vertical)
+                .anchoredDraggable(state, Orientation.Vertical, startDragImmediately = false)
                 .clip(shape)
                 .background(p.sheet)
                 .border(1.dp, p.rim, shape)
