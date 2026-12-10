@@ -124,7 +124,6 @@ object TrackWidget {
         }
 
         // Right column: event name and when, right-aligned, sitting on the number's baseline
-        val pad = padX
         val rightX = w - padX
         val maxW = max(dp(60f), rightX - leftEnd - dp(20f))
         val subP = paint(dp(14f), 500, 0.7f).apply { textAlign = Paint.Align.RIGHT }
