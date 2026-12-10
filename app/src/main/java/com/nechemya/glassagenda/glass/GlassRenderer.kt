@@ -63,7 +63,7 @@ object GlassRenderer {
             val q = 4
             val small = Bitmap.createScaledBitmap(region, max(1, sw / q), max(1, sh / q), true)
             val sp = IntArray(small.width * small.height).also { small.getPixels(it, 0, small.width, 0, 0, small.width, small.height) }
-            val r = max(1, (10f * density / q * 1.2f).toInt())
+            val r = max(1, (3.6f * density / q * 1.2f).toInt()) // light frost: the wallpaper stays readable through the glass
             repeat(3) { boxBlur(sp, small.width, small.height, r) }
             small.setPixels(sp, 0, small.width, 0, 0, small.width, small.height)
             val up = Bitmap.createScaledBitmap(small, sw, sh, true)
@@ -107,7 +107,7 @@ object GlassRenderer {
                     val bb = channel(sharp, sw, sh, bx + nx * disp * 0.8f, by + ny * disp * 0.8f, 0)
                     val lxp = cx + (px - cx) * 0.95f + m; val lyp = cy + (py - cy) * 0.95f + m
                     var ir = channel(soft, sw, sh, lxp, lyp, 16); var ig = channel(soft, sw, sh, lxp, lyp, 8); var ib = channel(soft, sw, sh, lxp, lyp, 0)
-                    var gm = (ir + ig + ib) / 3f; ir = gm + (ir - gm) * 1.3f; ig = gm + (ig - gm) * 1.3f; ib = gm + (ib - gm) * 1.3f
+                    var gm = (ir + ig + ib) / 3f; ir = gm + (ir - gm) * 1.25f; ig = gm + (ig - gm) * 1.25f; ib = gm + (ib - gm) * 1.25f
                     gm = (rr + gg + bb) / 3f
                     val fr = gm + (rr - gm) * 1.25f; val fg = gm + (gg - gm) * 1.25f; val fb = gm + (bb - gm) * 1.25f
                     val k = (t * 1.4f).coerceIn(0f, 1f)
