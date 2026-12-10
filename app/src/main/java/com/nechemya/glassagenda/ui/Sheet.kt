@@ -276,7 +276,9 @@ fun GlassSheet(
                     drawRect(Color.Black, alpha = 0.28f * progress)
                 }
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close") {
-                    close()
+                    // Ignore taps while the sheet is still springing up: a quick tap on the sheet's
+                    // way in used to land on this area and close it straight away.
+                    if (state.settledValue == SheetPos.Open && !state.isAnimationRunning) close()
                 }
         )
 
