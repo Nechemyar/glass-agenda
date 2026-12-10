@@ -72,7 +72,8 @@ class AgendaWidget : GlanceAppWidget() {
             CalendarRepo.events(context, today, 2) to WeatherRepo.get(context, maxAgeMs = 60 * 60 * 1000L)
         }
         val snap = AgendaSnapshot(today, events)
-        val overlay = com.nechemya.glassagenda.data.Prefs.overlayOn(context)
+        // With "draw over other apps" granted, open via OpenSheetAction (no launcher launch animation).
+        val overlay = android.provider.Settings.canDrawOverlays(context)
         provideContent {
             Box(
                 modifier = GlanceModifier.fillMaxSize().clickable(

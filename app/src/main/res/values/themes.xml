@@ -7,7 +7,8 @@
         <item name="android:backgroundDimEnabled">false</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowDisablePreview">true</item>
-        <item name="android:windowShowWallpaper">true</item>
+        <!-- false: showing the wallpaper here covered the home screen and looked like a black flash -->
+        <item name="android:windowShowWallpaper">false</item>
         <item name="android:windowAnimationStyle">@null</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>

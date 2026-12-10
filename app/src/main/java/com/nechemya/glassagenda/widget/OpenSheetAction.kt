@@ -17,7 +17,12 @@ class OpenSheetAction : ActionCallback {
             if (com.nechemya.glassagenda.data.Prefs.overlayOn(context)) {
                 OverlaySheet.show(context)
             } else {
-                context.startActivity(Intent(context, AgendaActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                // Started from here (not straight from the widget) so the launcher doesn't play its app-launch
+                // animation and push the home screen back. Allowed because the app may draw over other apps.
+                context.startActivity(
+                    Intent(context, AgendaActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                )
             }
         }
     }
