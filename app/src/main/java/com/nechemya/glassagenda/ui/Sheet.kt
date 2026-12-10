@@ -530,7 +530,8 @@ private fun WeatherHeader(p: Palette, wx: Weather?) {
             val tm = wx?.day(LocalDate.now().plusDays(1))
             if (t != null) {
                 val rain = if (tm != null && WxCode.isRain(tm.code)) " · rain tomorrow" else ""
-                BasicText("H ${t.max}° · L ${t.min}°$rain", style = style(T.small, p.fg2))
+                val where = com.nechemya.glassagenda.data.WeatherRepo.place(LocalContext.current)?.let { " · $it" } ?: ""
+                BasicText("H ${t.max}° · L ${t.min}°$rain$where", style = style(T.small, p.fg2), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

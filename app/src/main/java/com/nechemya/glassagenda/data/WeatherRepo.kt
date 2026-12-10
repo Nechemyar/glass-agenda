@@ -56,6 +56,10 @@ object WeatherRepo {
     private const val PREFS = "weather"
     private const val KEY_JSON = "json"
     private const val KEY_AT = "at"
+    private const val KEY_LAT = "lat"
+    private const val KEY_LON = "lon"
+    private const val KEY_DEFAULT = "isDefault"
+    private const val KEY_PLACE = "place"
 
     // Herzliya, used until location permission is given.
     private const val DEFAULT_LAT = 32.1663
@@ -71,12 +75,30 @@ object WeatherRepo {
     fun get(context: Context, maxAgeMs: Long = 30 * 60 * 1000L): Weather? {
         val c = cached(context)
         val complete = c != null && c.days.firstOrNull()?.sunset != null
-        if (c != null && complete && System.currentTimeMillis() - c.fetchedAt < maxAgeMs) return c
+        // Refetch when you've moved, not only when the cache is old: the old forecast was for wherever
+        // the phone last reported (or Herzliya when no location was available).
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val here = lastLocation(context)
+        val moved = here != null && p.contains(KEY_LAT) && distanceKm(
+            here.latitude, here.longitude, p.getFloat(KEY_LAT, 0f).toDouble(), p.getFloat(KEY_LON, 0f).toDouble(),
+        ) > 3.0
+        val wasDefault = here != null && p.getBoolean(KEY_DEFAULT, true)
+        if (c != null && complete && !moved && !wasDefault && System.currentTimeMillis() - c.fetchedAt < maxAgeMs) return c
         return fetch(context) ?: c
     }
 
+    /** Town name for the last forecast, e.g. "Jerusalem", so you can see where the weather is for. */
+    fun place(context: Context): String? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_PLACE, null)
+
+    private fun distanceKm(a1: Double, o1: Double, a2: Double, o2: Double): Double {
+        val r = FloatArray(1)
+        Location.distanceBetween(a1, o1, a2, o2, r)
+        return r[0] / 1000.0
+    }
+
     fun fetch(context: Context): Weather? = runCatching {
-        val loc = lastLocation(context)
+        val loc = currentLocation(context) ?: lastLocation(context)
         val lat = loc?.latitude ?: DEFAULT_LAT
         val lon = loc?.longitude ?: DEFAULT_LON
         val url = URL(
@@ -97,10 +119,41 @@ object WeatherRepo {
         }
         val now = System.currentTimeMillis()
         val weather = parse(JSONObject(body), now)
+        val place = loc?.let { l ->
+            runCatching {
+                @Suppress("DEPRECATION")
+                android.location.Geocoder(context).getFromLocation(l.latitude, l.longitude, 1)
+                    ?.firstOrNull()?.let { it.locality ?: it.subAdminArea ?: it.adminArea }
+            }.getOrNull()
+        }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_JSON, body).putLong(KEY_AT, now).apply()
+            .putString(KEY_JSON, body).putLong(KEY_AT, now)
+            .putFloat(KEY_LAT, lat.toFloat()).putFloat(KEY_LON, lon.toFloat())
+            .putBoolean(KEY_DEFAULT, loc == null)
+            .putString(KEY_PLACE, place ?: if (loc == null) "Herzliya (no location)" else null)
+            .apply()
         weather
     }.getOrNull()
+
+    /** A fresh fix (up to 6 s), so the forecast isn't for a stale last-known spot. Runs off the main thread. */
+    private fun currentLocation(context: Context): Location? {
+        if (context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return null
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return null
+        val lm = context.getSystemService(LocationManager::class.java) ?: return null
+        val provider = listOf(LocationManager.FUSED_PROVIDER, LocationManager.NETWORK_PROVIDER)
+            .firstOrNull { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) } ?: return null
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var result: Location? = null
+        return try {
+            lm.getCurrentLocation(provider, null, java.util.concurrent.Executors.newSingleThreadExecutor()) {
+                result = it; latch.countDown()
+            }
+            latch.await(6, java.util.concurrent.TimeUnit.SECONDS)
+            result
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     private fun lastLocation(context: Context): Location? {
         if (context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return null
