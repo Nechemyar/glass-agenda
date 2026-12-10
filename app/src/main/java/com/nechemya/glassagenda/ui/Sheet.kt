@@ -400,6 +400,7 @@ fun AgendaContent(
                         "Off is best: swipe home and recents work normally. On draws the sheet as an overlay, but the home bar swipe goes to your launcher.",
                         style = style(T.small, p.fg2),
                     )
+                    GlassSection(p)
                     UpdatesSection(p)
                 }
             }
@@ -452,6 +453,53 @@ fun AgendaContent(
             }
         }
     }
+}
+
+@Composable
+private fun GlassSection(p: Palette) {
+    val ctx = LocalContext.current
+    // The photo picker needs an activity; the overlay host has none, so the option only shows in the app window.
+    if (androidx.activity.compose.LocalActivityResultRegistryOwner.current == null) return
+    val scope = rememberCoroutineScope()
+    var has by remember { mutableStateOf(com.nechemya.glassagenda.glass.GlassStore.hasWallpaper(ctx)) }
+    var busy by remember { mutableStateOf(false) }
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            busy = true
+            scope.launch {
+                val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.nechemya.glassagenda.glass.GlassStore.saveWallpaper(ctx.applicationContext, uri)
+                }
+                if (ok) {
+                    has = true
+                    runCatching { com.nechemya.glassagenda.widget.AgendaWidget().updateAll(ctx.applicationContext) }
+                }
+                busy = false
+            }
+        }
+    }
+    Spacer(Modifier.height(T.dayGap))
+    BasicText("Widget glass", style = style(T.body, p.fg, medium = true))
+    BasicText(
+        when { busy -> "Setting up the glass…"; has -> "Change wallpaper image"; else -> "Choose your wallpaper image" },
+        style = style(T.body, p.pink, medium = true),
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, enabled = !busy) {
+                pick.launch(
+                    androidx.activity.result.PickVisualMediaRequest(
+                        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+                    )
+                )
+            }
+            .padding(vertical = 12.dp),
+    )
+    BasicText(
+        "The long widget bends and frosts your wallpaper. Pick the same image you use as your wallpaper, then tap the widget once so it knows where it sits. Pick it again if you change wallpaper.",
+        style = style(T.small, p.fg2),
+    )
 }
 
 @Composable

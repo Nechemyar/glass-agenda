@@ -13,6 +13,15 @@ import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.AndroidRemoteViews
+import android.appwidget.AppWidgetManager
+import android.widget.RemoteViews
+import com.nechemya.glassagenda.glass.GlassStore
+import com.nechemya.glassagenda.glass.OpenReceiver
+import com.nechemya.glassagenda.glass.TickReceiver
+import com.nechemya.glassagenda.glass.TrackState
+import com.nechemya.glassagenda.glass.TrackWidget
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.action.actionStartActivity
 import androidx.glance.appwidget.action.actionRunCallback
@@ -74,7 +83,30 @@ class AgendaWidget : GlanceAppWidget() {
         val snap = AgendaSnapshot(today, events)
         // With "draw over other apps" granted, open via OpenSheetAction (no launcher launch animation).
         val overlay = android.provider.Settings.canDrawOverlays(context)
+        val appWidgetId = runCatching { GlanceAppWidgetManager(context).getAppWidgetId(id) }.getOrDefault(-1)
+        // 4×2: the whole widget is one baked glass image (Round 9). Glass is cached; text + bar redraw each minute.
+        val state = TrackState.from(snap)
+        val wide = if (hasCalendar && appWidgetId != -1) withContext(Dispatchers.Default) {
+            runCatching { renderWide(context, appWidgetId, state, weather) }.getOrNull()
+        } else null
+        TickReceiver.schedule(context)
         provideContent {
+            if (wide != null && LocalSize.current == AgendaWidget.WIDE) {
+                val rv = RemoteViews(context.packageName, R.layout.widget_glass).apply {
+                    setImageViewBitmap(R.id.glass_img, wide)
+                    setContentDescription(R.id.glass_img, "${state.label.lowercase()} ${state.value} ${state.unit}, ${state.title}")
+                    setOnClickPendingIntent(
+                        R.id.glass_root,
+                        if (overlay) OpenReceiver.pendingIntent(context, appWidgetId)
+                        else android.app.PendingIntent.getActivity(
+                            context, 0, android.content.Intent(context, AgendaActivity::class.java),
+                            android.app.PendingIntent.FLAG_IMMUTABLE,
+                        ),
+                    )
+                }
+                AndroidRemoteViews(rv, GlanceModifier.fillMaxSize())
+                return@provideContent
+            }
             Box(
                 modifier = GlanceModifier.fillMaxSize().clickable(
                     if (overlay) actionRunCallback<OpenSheetAction>() else actionStartActivity<AgendaActivity>(),
@@ -91,6 +123,18 @@ class AgendaWidget : GlanceAppWidget() {
             }
         }
     }
+}
+
+private fun renderWide(c: Context, id: Int, state: TrackState, wx: Weather?): android.graphics.Bitmap {
+    val dm = c.resources.displayMetrics
+    val b = GlassStore.bounds(c, id)
+    val (w, h) = if (b != null) b.width() to b.height() else {
+        val o = AppWidgetManager.getInstance(c).getAppWidgetOptions(id)
+        val wd = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 320)
+        val hd = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 160)
+        (wd * dm.density).toInt() to (hd * dm.density).toInt()
+    }
+    return TrackWidget.render(c, id, w.coerceIn(120, 1600), h.coerceIn(80, 900), state, wx)
 }
 
 // ---- colours (day = light home screen, night = dark) ----

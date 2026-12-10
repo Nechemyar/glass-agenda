@@ -53,6 +53,12 @@
             </intent-filter>
         </receiver>
         <receiver
+            android:name=".glass.OpenReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".glass.TickReceiver"
+            android:exported="false" />
+        <receiver
             android:name=".update.InstallResultReceiver"
             android:exported="false" />
     </application>

@@ -1,4 +1,11 @@
 <resources>
     <color name="wx_cloud">#FFFFFF</color>
     <color name="wx_cloud_fill">#40FFFFFF</color>
+    <color name="wx_c1">#F5F5F7</color>
+    <color name="wx_c2">#9C9CA8</color>
+    <color name="wx_sun">#FFC233</color>
+    <color name="wx_moon">#FFE29A</color>
+    <color name="wx_rain">#5AB0FF</color>
+    <color name="wx_bolt">#FFB020</color>
+    <color name="wx_snow">#E6F3FF</color>
 </resources>

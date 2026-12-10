@@ -209,11 +209,17 @@ object WeatherRepo {
 object WxCode {
     fun isRain(code: Int) = code in 51..67 || code in 80..82 || code >= 95
 
-    fun icon(code: Int, isDay: Boolean): Int = when {
-        isRain(code) -> R.drawable.ic_wx_rain
-        code == 0 -> if (isDay) R.drawable.ic_wx_sun else R.drawable.ic_wx_moon
-        code in 1..2 -> if (isDay) R.drawable.ic_wx_sun_cloud else R.drawable.ic_wx_moon_cloud
-        else -> R.drawable.ic_wx_cloud
+    fun icon(code: Int, isDay: Boolean): Int = when (code) {
+        0 -> if (isDay) R.drawable.ic_wx_clear else R.drawable.ic_wx_clear_night
+        1, 2 -> if (isDay) R.drawable.ic_wx_partly else R.drawable.ic_wx_partly_night
+        45, 48 -> R.drawable.ic_wx_fog
+        51, 53, 55 -> R.drawable.ic_wx_drizzle
+        56, 57, 66, 67 -> R.drawable.ic_wx_sleet
+        61, 63, 80, 81 -> R.drawable.ic_wx_rain
+        65, 82 -> R.drawable.ic_wx_heavy_rain
+        in 71..77, 85, 86 -> R.drawable.ic_wx_snow
+        in 95..99 -> R.drawable.ic_wx_thunder
+        else -> R.drawable.ic_wx_cloudy
     }
 
     fun label(code: Int): String = when (code) {
