@@ -41,11 +41,22 @@ object GlassRenderer {
             val region = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888)
             Canvas(region).apply {
                 drawColor(0xFF1A0A12.toInt())
+                // Past the screen edge there's no wallpaper; draw it mirrored so the rim doesn't pull in a dark band.
                 val mx = Matrix()
                 mx.postScale(s, s)
                 mx.postTranslate(-ox - bounds.left + m * sx, -oy - bounds.top + m * sy)
                 mx.postScale(1f / sx, 1f / sy)
-                drawBitmap(wallpaper, mx, Paint(Paint.FILTER_BITMAP_FLAG))
+                val pnt = Paint(Paint.FILTER_BITMAP_FLAG)
+                drawBitmap(wallpaper, mx, pnt)
+                val toRegion = { X: Float -> (X - bounds.left) / sx + m }
+                val toRegionY = { Y: Float -> (Y - bounds.top) / sy + m }
+                // mirror strips beyond the right/left/bottom/top screen edges
+                val rightEdge = toRegion(screenW.toFloat()); val leftEdge = toRegion(0f)
+                val bottomEdge = toRegionY(screenH.toFloat()); val topEdge = toRegionY(0f)
+                if (rightEdge < sw) { save(); clipRect(rightEdge, 0f, sw.toFloat(), sh.toFloat()); scale(-1f, 1f, rightEdge, 0f); drawBitmap(wallpaper, mx, pnt); restore() }
+                if (leftEdge > 0) { save(); clipRect(0f, 0f, leftEdge, sh.toFloat()); scale(-1f, 1f, leftEdge, 0f); drawBitmap(wallpaper, mx, pnt); restore() }
+                if (bottomEdge < sh) { save(); clipRect(0f, bottomEdge, sw.toFloat(), sh.toFloat()); scale(1f, -1f, 0f, bottomEdge); drawBitmap(wallpaper, mx, pnt); restore() }
+                if (topEdge > 0) { save(); clipRect(0f, 0f, sw.toFloat(), topEdge); scale(1f, -1f, 0f, topEdge); drawBitmap(wallpaper, mx, pnt); restore() }
             }
             sharp = IntArray(sw * sh).also { region.getPixels(it, 0, sw, 0, 0, sw, sh) }
             // Frost: blur at quarter size (≈10dp sigma), then scale back up.

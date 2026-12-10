@@ -40,13 +40,22 @@ object GlassStore {
     fun loadWallpaper(c: Context): Bitmap? =
         if (!hasWallpaper(c)) null else runCatching { BitmapFactory.decodeFile(wallpaperFile(c).path) }.getOrNull()
 
+    /** Where the launcher says the widget is, corrected by the offset learnt from a screenshot. */
     fun bounds(c: Context, id: Int): Rect? =
+        prefs(c).getString("b$id", null)?.let { Rect.unflattenFromString(it) }?.apply {
+            offset(prefs(c).getInt("bdx", 0), prefs(c).getInt("bdy", 0))
+        }
+
+    private fun rawBounds(c: Context, id: Int): Rect? =
         prefs(c).getString("b$id", null)?.let { Rect.unflattenFromString(it) }
+
+    private fun anyWidgetId(c: Context): Int? =
+        prefs(c).all.keys.firstOrNull { it.length > 1 && it[0] == 'b' && it.substring(1).toIntOrNull() != null }?.substring(1)?.toInt()
 
     /** Returns true if the position changed (so the glass needs redrawing). */
     fun setBounds(c: Context, id: Int, r: Rect): Boolean {
         if (r.width() <= 0 || r.height() <= 0) return false
-        val old = bounds(c, id)
+        val old = rawBounds(c, id)
         if (old == r) return false
         prefs(c).edit().putString("b$id", r.flattenToString()).apply()
         return true
@@ -79,6 +88,17 @@ object GlassStore {
         val shot = ImageDecoder.decodeBitmap(src) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE }
         val (sw, sh) = screenSize(c)
         val f = Aligner.find(wp, shot, sw, sh) ?: return false
+        // Also check where the widget really is: redraw the glass exactly as it was shown and find it in the shot.
+        val id = anyWidgetId(c)
+        val shown = id?.let { bounds(c, it) }
+        if (id != null && shown != null) {
+            val dm = c.resources.displayMetrics
+            val was = GlassRenderer.render(shown.width(), shown.height(), dm.density, wp, shown, sw, sh, fit(c))
+            Aligner.locate(was, shot, sw, sh, shown)?.let { (dx, dy) ->
+                val p = prefs(c)
+                p.edit().putInt("bdx", p.getInt("bdx", 0) + dx).putInt("bdy", p.getInt("bdy", 0) + dy).apply()
+            }
+        }
         setFit(c, f)
         true
     }.getOrDefault(false)

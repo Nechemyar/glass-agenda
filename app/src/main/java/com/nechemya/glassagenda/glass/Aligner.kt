@@ -83,4 +83,38 @@ object Aligner {
         }
         return GlassStore.Fit(s, tx, ty)
     }
+
+    /**
+     * Finds [img] (drawn at [at]) in the screenshot, searching ±160 px. Returns the correction (dx, dy)
+     * in screen px, or null if nothing matches clearly.
+     */
+    fun locate(img: Bitmap, shot: Bitmap, screenW: Int, screenH: Int, at: android.graphics.Rect): Pair<Int, Int>? {
+        val q = 4
+        val sw = screenW / q; val sh = screenH / q
+        val S = luma(shot, sw, sh)
+        val iw = max(1, at.width() / q); val ih = max(1, at.height() / q)
+        val I = luma(img, iw, ih)
+        val a = Bitmap.createScaledBitmap(img, iw, ih, true)
+        val alpha = IntArray(iw * ih).also { a.getPixels(it, 0, iw, 0, 0, iw, ih) }
+        val r = 160 / q
+        var best = Float.MAX_VALUE; var bx = 0; var by = 0
+        for (dy in -r..r) for (dx in -r..r) {
+            var e = 0f; var n = 0
+            var y = 0
+            while (y < ih) {
+                var x = 0
+                while (x < iw) {
+                    val i = y * iw + x
+                    if ((alpha[i] ushr 24) > 200) {
+                        val X = at.left / q + dx + x; val Y = at.top / q + dy + y
+                        if (X in 0 until sw && Y in 0 until sh) { e += min(abs(S[Y * sw + X] - I[i]), 30f); n++ }
+                    }
+                    x += 2
+                }
+                y += 2
+            }
+            if (n > 50) { val m = e / n; if (m < best) { best = m; bx = dx; by = dy } }
+        }
+        return if (best < 18f) bx * q to by * q else null
+    }
 }
