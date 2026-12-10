@@ -20,7 +20,7 @@ import kotlin.math.sqrt
 object GlassRenderer {
     private const val TR = 255f; private const val TG = 214f; private const val TB = 236f // tint
 
-    fun render(w: Int, h: Int, density: Float, wallpaper: Bitmap?, bounds: Rect?, screenW: Int, screenH: Int): Bitmap {
+    fun render(w: Int, h: Int, density: Float, wallpaper: Bitmap?, bounds: Rect?, screenW: Int, screenH: Int, fit: GlassStore.Fit? = null): Bitmap {
         val radius = 26f * density
         val band = 26f * density
         val m = (band * 1.6f).toInt()
@@ -32,9 +32,10 @@ object GlassRenderer {
         val sh = h + 2 * m
         if (wallpaper != null && bounds != null) {
             // Wallpaper as the launcher draws it: scaled to cover the screen, centred.
-            val s = max(screenW.toFloat() / wallpaper.width, screenH.toFloat() / wallpaper.height)
-            val ox = (wallpaper.width * s - screenW) / 2f
-            val oy = (wallpaper.height * s - screenH) / 2f
+            val cover = max(screenW.toFloat() / wallpaper.width, screenH.toFloat() / wallpaper.height)
+            val s = fit?.s ?: cover
+            val ox = fit?.tx ?: ((wallpaper.width * s - screenW) / 2f)
+            val oy = fit?.ty ?: ((wallpaper.height * s - screenH) / 2f)
             val sx = bounds.width().toFloat() / w
             val sy = bounds.height().toFloat() / h
             val region = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888)

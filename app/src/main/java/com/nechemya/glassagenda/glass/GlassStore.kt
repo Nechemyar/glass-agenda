@@ -32,7 +32,7 @@ object GlassStore {
             d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
         wallpaperFile(c).outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
-        prefs(c).edit().putLong("wp", System.currentTimeMillis()).apply()
+        prefs(c).edit().putLong("wp", System.currentTimeMillis()).remove("fs").remove("ftx").remove("fty").apply()
         GlassCache.clear()
         true
     }.getOrDefault(false)
@@ -53,6 +53,35 @@ object GlassStore {
     }
 
     fun hasAnyBounds(c: Context) = prefs(c).all.keys.any { it.startsWith("b") }
+
+    /**
+     * How the launcher actually draws the wallpaper: screen px (X, Y) -> wallpaper px ((X + tx) / s, (Y + ty) / s).
+     * Found by matching a home-screen screenshot against the wallpaper (see [Aligner]); null = assume centred cover.
+     */
+    data class Fit(val s: Float, val tx: Float, val ty: Float)
+
+    fun fit(c: Context): Fit? = prefs(c).let {
+        if (!it.contains("fs")) null else Fit(it.getFloat("fs", 1f), it.getFloat("ftx", 0f), it.getFloat("fty", 0f))
+    }
+
+    fun setFit(c: Context, f: Fit?) {
+        prefs(c).edit().apply {
+            if (f == null) { remove("fs"); remove("ftx"); remove("fty") }
+            else { putFloat("fs", f.s); putFloat("ftx", f.tx); putFloat("fty", f.ty) }
+        }.putLong("wp", System.currentTimeMillis()).apply()
+        GlassCache.clear()
+    }
+
+    /** Lines the glass up using a screenshot of the home screen (any page with no app open). */
+    fun alignFromScreenshot(c: Context, uri: Uri): Boolean = runCatching {
+        val wp = loadWallpaper(c) ?: return false
+        val src = ImageDecoder.createSource(c.contentResolver, uri)
+        val shot = ImageDecoder.decodeBitmap(src) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE }
+        val (sw, sh) = screenSize(c)
+        val f = Aligner.find(wp, shot, sw, sh) ?: return false
+        setFit(c, f)
+        true
+    }.getOrDefault(false)
 }
 
 /** Keeps the expensive glass background between minute updates; only the text and bar are redrawn. */

@@ -500,6 +500,43 @@ private fun GlassSection(p: Palette) {
         "The long widget bends and frosts your wallpaper. Pick the same image you use as your wallpaper, then tap the widget once so it knows where it sits. Pick it again if you change wallpaper.",
         style = style(T.small, p.fg2),
     )
+    if (has) {
+        var aligning by remember { mutableStateOf(false) }
+        var result by remember { mutableStateOf<String?>(null) }
+        val shot = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+        ) { uri ->
+            if (uri != null) {
+                aligning = true
+                scope.launch {
+                    val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        com.nechemya.glassagenda.glass.GlassStore.alignFromScreenshot(ctx.applicationContext, uri)
+                    }
+                    if (ok) runCatching { com.nechemya.glassagenda.widget.AgendaWidget().updateAll(ctx.applicationContext) }
+                    result = if (ok) "Lined up. Check the widget." else "Couldn’t match that screenshot to the wallpaper."
+                    aligning = false
+                }
+            }
+        }
+        BasicText(
+            if (aligning) "Lining up…" else "Line up the glass",
+            style = style(T.body, p.pink, medium = true),
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button, enabled = !aligning) {
+                    shot.launch(
+                        androidx.activity.result.PickVisualMediaRequest(
+                            androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+                        )
+                    )
+                }
+                .padding(vertical = 12.dp),
+        )
+        BasicText(
+            result ?: "If the glass looks shifted: take a screenshot of your home screen, then pick it here. The app matches it to the wallpaper to find exactly how your launcher places it.",
+            style = style(T.small, p.fg2),
+        )
+    }
 }
 
 @Composable

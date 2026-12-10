@@ -67,7 +67,7 @@ object TrackWidget {
         val glass = GlassCache.get(key) ?: run {
             val (sw, sh) = GlassStore.screenSize(c)
             val wp = if (bounds != null) GlassStore.loadWallpaper(c) else null
-            GlassRenderer.render(w, h, dm.density, wp, bounds, sw, sh).also { GlassCache.put(key, it) }
+            GlassRenderer.render(w, h, dm.density, wp, bounds, sw, sh, GlassStore.fit(c)).also { GlassCache.put(key, it) }
         }
         val bmp = glass.copy(Bitmap.Config.ARGB_8888, true)
         drawContent(c, Canvas(bmp), w.toFloat(), h.toFloat(), dm.density, state, wx)
