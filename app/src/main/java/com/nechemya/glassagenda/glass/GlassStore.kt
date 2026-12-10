@@ -81,27 +81,36 @@ object GlassStore {
         GlassCache.clear()
     }
 
-    /** Lines the glass up using a screenshot of the home screen (any page with no app open). */
-    fun alignFromScreenshot(c: Context, uri: Uri): Boolean = runCatching {
-        val wp = loadWallpaper(c) ?: return false
+    /**
+     * Lines the glass up using a screenshot of the home screen with the widget on it.
+     * Returns a short report for the settings screen, or null if it couldn't work it out.
+     */
+    fun alignFromScreenshot(c: Context, uri: Uri): String? = runCatching {
+        val wp = loadWallpaper(c) ?: return null
         val src = ImageDecoder.createSource(c.contentResolver, uri)
         val shot = ImageDecoder.decodeBitmap(src) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE }
         val (sw, sh) = screenSize(c)
-        val f = Aligner.find(wp, shot, sw, sh) ?: return false
-        // Also check where the widget really is: redraw the glass exactly as it was shown and find it in the shot.
         val id = anyWidgetId(c)
         val shown = id?.let { bounds(c, it) }
+        // 1. Where the widget really is: find the glass exactly as it was drawn.
+        var moved = ""
         if (id != null && shown != null) {
             val dm = c.resources.displayMetrics
             val was = GlassRenderer.render(shown.width(), shown.height(), dm.density, wp, shown, sw, sh, fit(c))
-            Aligner.locate(was, shot, sw, sh, shown)?.let { (dx, dy) ->
-                val p = prefs(c)
-                p.edit().putInt("bdx", p.getInt("bdx", 0) + dx).putInt("bdy", p.getInt("bdy", 0) + dy).apply()
+            Aligner.locate(was, shot, sw, sh, shown)?.let { (dx, dy, _) ->
+                if (dx != 0 || dy != 0) {
+                    val p = prefs(c)
+                    p.edit().putInt("bdx", p.getInt("bdx", 0) + dx).putInt("bdy", p.getInt("bdy", 0) + dy).apply()
+                    moved = " Widget position corrected by ${dx}, ${dy} px."
+                }
             }
         }
+        // 2. How the launcher places the wallpaper, ignoring the widget area.
+        val (f, score) = Aligner.find(wp, shot, sw, sh, id?.let { bounds(c, it) })
+        if (score < 0.5f) return "Couldn’t match that screenshot to the wallpaper (${"%.2f".format(score)}). Is it the same image?"
         setFit(c, f)
-        true
-    }.getOrDefault(false)
+        "Lined up (match ${"%.2f".format(score)}).$moved"
+    }.getOrNull()
 }
 
 /** Keeps the expensive glass background between minute updates; only the text and bar are redrawn. */

@@ -1,94 +1,104 @@
 package com.nechemya.glassagenda.glass
 
 import android.graphics.Bitmap
-import kotlin.math.abs
+import android.graphics.Rect
 import kotlin.math.max
-import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
- * Finds how the launcher places the wallpaper (zoom + offset) by matching it against a screenshot.
- * Icons and widgets in the screenshot are outliers, so each pixel's error is capped (robust match).
+ * Lines the glass up with what's really on screen, using a home-screen screenshot.
+ * Uses normalised correlation, so it still matches when the launcher dims or tints the wallpaper,
+ * and white text/icons are left out of the comparison.
  */
 object Aligner {
+    data class Result(val fit: GlassStore.Fit, val dx: Int, val dy: Int, val score: Float)
+
     private fun luma(b: Bitmap, w: Int, h: Int): FloatArray {
         val s = Bitmap.createScaledBitmap(b, w, h, true)
         val px = IntArray(w * h); s.getPixels(px, 0, w, 0, 0, w, h)
         return FloatArray(w * h) { val p = px[it]; 0.299f * ((p shr 16) and 255) + 0.587f * ((p shr 8) and 255) + 0.114f * (p and 255) }
     }
 
-    fun find(wallpaper: Bitmap, shot: Bitmap, screenW: Int, screenH: Int): GlassStore.Fit? {
-        // Screenshot on a small grid, in screen pixels.
-        val gw = 90; val gh = max(1, (gw * screenH.toFloat() / screenW).toInt())
+    /** Pearson correlation of paired samples. */
+    private class Ncc {
+        var n = 0; var sa = 0.0; var sb = 0.0; var saa = 0.0; var sbb = 0.0; var sab = 0.0
+        fun add(a: Float, b: Float) { n++; sa += a; sb += b; saa += a * a; sbb += b * b; sab += a * b }
+        fun value(): Float {
+            if (n < 30) return -1f
+            val cov = sab - sa * sb / n; val va = saa - sa * sa / n; val vb = sbb - sb * sb / n
+            return if (va <= 1e-6 || vb <= 1e-6) -1f else (cov / sqrt(va * vb)).toFloat()
+        }
+    }
+
+    /** How the launcher places the wallpaper: screen (X, Y) -> wallpaper ((X + tx) / s, (Y + ty) / s). */
+    fun find(wallpaper: Bitmap, shot: Bitmap, screenW: Int, screenH: Int, skip: Rect? = null): Pair<GlassStore.Fit, Float> {
+        val gw = 72; val gh = max(1, (gw * screenH.toFloat() / screenW).toInt())
         val S = luma(shot, gw, gh)
         val cell = screenW.toFloat() / gw
-        // Wallpaper at a working size (~360 px wide) keeps sampling cheap.
         val ww = 360; val wh = max(1, (ww * wallpaper.height.toFloat() / wallpaper.width).toInt())
         val W = luma(wallpaper, ww, wh)
-        val wpToWork = ww.toFloat() / wallpaper.width
+        val k = ww.toFloat() / wallpaper.width
         val cover = max(screenW.toFloat() / wallpaper.width, screenH.toFloat() / wallpaper.height)
-
-        fun err(s: Float, tx: Float, ty: Float, step: Int): Float {
-            var e = 0f; var n = 0
+        val use = BooleanArray(gw * gh) { i ->
+            val gx = i % gw; val gy = i / gw
+            val X = (gx + 0.5f) * cell; val Y = (gy + 0.5f) * cell
+            S[i] < 215f && (skip == null || !skip.contains(X.toInt(), Y.toInt()))
+        }
+        fun score(s: Float, tx: Float, ty: Float, step: Int): Float {
+            val c = Ncc()
             var gy = 0
             while (gy < gh) {
                 var gx = 0
-                val Y = (gy + 0.5f) * cell
                 while (gx < gw) {
-                    val X = (gx + 0.5f) * cell
-                    val u = (X + tx) / s * wpToWork; val v = (Y + ty) / s * wpToWork
-                    if (u >= 0 && v >= 0 && u < ww - 1 && v < wh - 1) {
-                        val d = abs(W[v.toInt() * ww + u.toInt()] - S[gy * gw + gx])
-                        e += min(d, 28f); n++
-                    } else { e += 28f; n++ }
+                    val i = gy * gw + gx
+                    if (use[i]) {
+                        val u = ((gx + 0.5f) * cell + tx) / s * k; val v = ((gy + 0.5f) * cell + ty) / s * k
+                        if (u >= 0 && v >= 0 && u < ww - 1 && v < wh - 1) c.add(W[v.toInt() * ww + u.toInt()], S[i])
+                    }
                     gx += step
                 }
                 gy += step
             }
-            return e / max(1, n)
+            return c.value()
         }
-
-        var best = Triple(cover, (wallpaper.width * cover - screenW) / 2f, (wallpaper.height * cover - screenH) / 2f)
-        var bestE = err(best.first, best.second, best.third, 1)
-        // Coarse search: zoom 1.0–1.3 × cover, any horizontal offset (scrolling wallpapers), some vertical play.
-        var k = 1.0f
-        while (k <= 1.3f) {
-            val s = cover * k
-            val maxTx = max(0f, wallpaper.width * s - screenW); val maxTy = max(0f, wallpaper.height * s - screenH)
-            val stepX = max(cell * 2, maxTx / 24f); val stepY = max(cell * 2, maxTy / 12f)
-            var tx = 0f
-            while (tx <= maxTx + 0.5f) {
-                var ty = 0f
-                while (ty <= maxTy + 0.5f) {
-                    val e = err(s, tx, ty, 2)
-                    if (e < bestE) { bestE = e; best = Triple(s, tx, ty) }
-                    ty += stepY
+        var bs = cover; var btx = (wallpaper.width * cover - screenW) / 2f; var bty = (wallpaper.height * cover - screenH) / 2f
+        var best = score(bs, btx, bty, 1)
+        var z = 0.95f
+        while (z <= 1.3f) {
+            val s = cover * z
+            val spanX = wallpaper.width * s - screenW; val spanY = wallpaper.height * s - screenH
+            val minX = minOf(0f, spanX) - cell * 6; val maxX = max(0f, spanX) + cell * 6
+            val minY = minOf(0f, spanY) - cell * 6; val maxY = max(0f, spanY) + cell * 6
+            val stX = max(cell * 1.5f, (maxX - minX) / 30f); val stY = max(cell * 1.5f, (maxY - minY) / 30f)
+            var tx = minX
+            while (tx <= maxX) {
+                var ty = minY
+                while (ty <= maxY) {
+                    val e = score(s, tx, ty, 2)
+                    if (e > best) { best = e; bs = s; btx = tx; bty = ty }
+                    ty += stY
                 }
-                tx += stepX
+                tx += stX
             }
-            k += 0.025f
+            z += 0.025f
         }
-        // Refine around the best guess.
-        var (s, tx, ty) = best
-        var span = cell * 3
-        var zs = 0.02f * cover
-        repeat(5) {
-            var b = Triple(s, tx, ty); var be = err(s, tx, ty, 1)
-            for (dz in -2..2) for (dx in -3..3) for (dy in -3..3) {
-                val cs = s + dz * zs / 2; val cx = tx + dx * span / 3; val cy = ty + dy * span / 3
-                val e = err(cs, cx, cy, 1)
-                if (e < be) { be = e; b = Triple(cs, cx, cy) }
+        var span = cell * 2; var zs = 0.012f * cover
+        repeat(6) {
+            var ns = bs; var nx = btx; var ny = bty; var nb = score(bs, btx, bty, 1)
+            for (dz in -2..2) for (dx in -2..2) for (dy in -2..2) {
+                val e = score(bs + dz * zs, btx + dx * span, bty + dy * span, 1)
+                if (e > nb) { nb = e; ns = bs + dz * zs; nx = btx + dx * span; ny = bty + dy * span }
             }
-            s = b.first; tx = b.second; ty = b.third
-            span /= 2; zs /= 2
+            bs = ns; btx = nx; bty = ny; best = nb; span /= 2; zs /= 2
         }
-        return GlassStore.Fit(s, tx, ty)
+        return GlassStore.Fit(bs, btx, bty) to best
     }
 
     /**
-     * Finds [img] (drawn at [at]) in the screenshot, searching ±160 px. Returns the correction (dx, dy)
-     * in screen px, or null if nothing matches clearly.
+     * Finds the glass we drew ([img], placed at [at]) in the screenshot. Returns the correction (dx, dy)
+     * in screen px and how well it matched.
      */
-    fun locate(img: Bitmap, shot: Bitmap, screenW: Int, screenH: Int, at: android.graphics.Rect): Pair<Int, Int>? {
+    fun locate(img: Bitmap, shot: Bitmap, screenW: Int, screenH: Int, at: Rect): Triple<Int, Int, Float>? {
         val q = 4
         val sw = screenW / q; val sh = screenH / q
         val S = luma(shot, sw, sh)
@@ -96,25 +106,31 @@ object Aligner {
         val I = luma(img, iw, ih)
         val a = Bitmap.createScaledBitmap(img, iw, ih, true)
         val alpha = IntArray(iw * ih).also { a.getPixels(it, 0, iw, 0, 0, iw, ih) }
-        val r = 160 / q
-        var best = Float.MAX_VALUE; var bx = 0; var by = 0
+        // inner area only (the rim and corners are mostly highlight)
+        val inset = max(2, ih / 6)
+        val r = 220 / q
+        var best = -2f; var bx = 0; var by = 0
         for (dy in -r..r) for (dx in -r..r) {
-            var e = 0f; var n = 0
-            var y = 0
-            while (y < ih) {
-                var x = 0
-                while (x < iw) {
+            val c = Ncc()
+            var y = inset
+            while (y < ih - inset) {
+                var x = inset
+                while (x < iw - inset) {
                     val i = y * iw + x
-                    if ((alpha[i] ushr 24) > 200) {
+                    if ((alpha[i] ushr 24) > 220) {
                         val X = at.left / q + dx + x; val Y = at.top / q + dy + y
-                        if (X in 0 until sw && Y in 0 until sh) { e += min(abs(S[Y * sw + X] - I[i]), 30f); n++ }
+                        if (X in 0 until sw && Y in 0 until sh) {
+                            val sv = S[Y * sw + X]
+                            if (sv < 200f) c.add(I[i], sv) // skip the widget's white text
+                        }
                     }
                     x += 2
                 }
                 y += 2
             }
-            if (n > 50) { val m = e / n; if (m < best) { best = m; bx = dx; by = dy } }
+            val v = c.value()
+            if (v > best) { best = v; bx = dx; by = dy }
         }
-        return if (best < 18f) bx * q to by * q else null
+        return if (best > 0.35f) Triple(bx * q, by * q, best) else null
     }
 }

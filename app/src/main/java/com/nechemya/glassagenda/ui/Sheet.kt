@@ -509,11 +509,11 @@ private fun GlassSection(p: Palette) {
             if (uri != null) {
                 aligning = true
                 scope.launch {
-                    val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    val report = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                         com.nechemya.glassagenda.glass.GlassStore.alignFromScreenshot(ctx.applicationContext, uri)
                     }
-                    if (ok) runCatching { com.nechemya.glassagenda.widget.AgendaWidget().updateAll(ctx.applicationContext) }
-                    result = if (ok) "Lined up. Check the widget." else "Couldn’t match that screenshot to the wallpaper."
+                    runCatching { com.nechemya.glassagenda.widget.AgendaWidget().updateAll(ctx.applicationContext) }
+                    result = report ?: "Something went wrong reading that screenshot."
                     aligning = false
                 }
             }
